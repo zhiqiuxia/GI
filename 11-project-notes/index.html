@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>11 读懂一个“光追”项目：抓帧实战 · GI 知识库</title>
+<style>
+/* GI 知识库 · 公共样式（无外部依赖，可离线打开） */
+:root{
+  --bg:#f6f7f9;--card:#fff;--fg:#1f2329;--muted:#646a73;--line:#e3e6eb;
+  --accent:#3370ff;--accent-soft:#eef3ff;--teal:#0f9d9a;--warn:#e8930c;--bad:#e5484d;--good:#23985d;--purple:#7c4ddb;
+  --code-bg:#1d2130;--code-fg:#e4e7ef;--side:268px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.78 -apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+
+/* 顶栏 */
+.topbar{position:sticky;top:0;z-index:30;height:52px;display:flex;align-items:center;gap:14px;padding:0 20px;
+  background:rgba(255,255,255,.93);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.topbar .home{font-weight:700;color:var(--fg);white-space:nowrap}
+.topbar .cur{color:var(--muted);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar .spacer{flex:1}
+.mode-toggle{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13px}
+.mode-toggle button{border:0;background:#fff;padding:5px 12px;cursor:pointer;color:var(--muted)}
+.mode-toggle button.on{background:var(--accent);color:#fff}
+
+/* 布局 */
+.layout{display:grid;grid-template-columns:var(--side) minmax(0,1fr);max-width:1300px;margin:0 auto}
+nav.toc{position:sticky;top:52px;height:calc(100vh - 52px);overflow:auto;padding:24px 10px 40px 18px;font-size:13.5px;border-right:1px solid var(--line)}
+nav.toc .toc-title{font-weight:700;color:var(--fg);margin:0 8px 8px}
+nav.toc a{display:block;color:var(--muted);padding:3px 8px;border-radius:6px;line-height:1.5;margin:1px 0}
+nav.toc a.h3{padding-left:22px;font-size:12.5px}
+nav.toc a.active{color:var(--accent);background:var(--accent-soft)}
+nav.toc a:hover{text-decoration:none;color:var(--fg)}
+main{padding:34px 52px 90px;max-width:960px;min-width:0}
+@media (max-width:960px){.layout{grid-template-columns:1fr}nav.toc{display:none}main{padding:22px 16px 60px}}
+
+/* 标题与正文 */
+h1{font-size:31px;line-height:1.32;margin:0 0 6px}
+.subtitle{color:var(--muted);margin:0 0 18px;font-size:15px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:20px}
+h2{font-size:23px;line-height:1.4;margin:52px 0 12px;padding-top:14px;border-top:1px solid var(--line)}
+h3{font-size:18.5px;margin:30px 0 8px}
+h4{font-size:16px;margin:22px 0 6px}
+.subh{font-size:16px;font-weight:700;margin:22px 0 6px;color:#0f1115}
+p{margin:11px 0}
+ul,ol{padding-left:24px;margin:10px 0}
+li{margin:4px 0}
+strong{color:#0f1115}
+hr{border:0;border-top:1px dashed var(--line);margin:28px 0}
+code{font-family:"JetBrains Mono","Cascadia Code",Consolas,monospace;font-size:.87em;background:#eceff4;padding:1px 5px;border-radius:4px;word-break:break-word}
+pre{background:var(--code-bg);color:var(--code-fg);padding:16px 18px;border-radius:10px;overflow:auto;font-size:13px;line-height:1.62;position:relative;margin:14px 0}
+pre code{background:none;padding:0;color:inherit;font-size:inherit;word-break:normal}
+pre .cm{color:#7f8aa3}pre .kw{color:#c792ea}pre .fn{color:#82aaff}pre .nu{color:#f78c6c}
+pre .copy{position:absolute;top:8px;right:8px;font-size:12px;border:1px solid #3a4157;background:#262b3d;color:#c6cbe0;border-radius:6px;padding:2px 8px;cursor:pointer;opacity:.75}
+pre .copy:hover{opacity:1}
+.codehead{font-size:12.5px;color:var(--muted);margin:16px 0 -8px;font-family:Consolas,monospace}
+
+/* 徽章 */
+.badge{display:inline-block;font-size:12px;padding:0 9px;border-radius:10px;line-height:22px;background:#eceff4;color:#4a5160}
+.lv1{background:#e5f6ec;color:#16774a}.lv2{background:#fff2d9;color:#9a5d00}.lv3{background:#fde7e7;color:#b42318}
+.b-mobile{background:#f1eaff;color:#5b2fb8}
+
+/* 信息框 */
+.box{border-radius:10px;padding:13px 18px;margin:18px 0;border:1px solid var(--line);background:var(--card)}
+.box>.t{font-weight:700;margin-bottom:4px}
+.box p:first-of-type{margin-top:4px}
+.box ul{margin:6px 0}
+.tldr{border-left:4px solid var(--accent);background:#f2f6ff}
+.analogy{border-left:4px solid var(--teal);background:#eefaf9}
+.warn{border-left:4px solid var(--warn);background:#fff8ec}
+.mobile{border-left:4px solid var(--purple);background:#f6f1ff}
+.capture{border-left:4px solid var(--good);background:#eefaf3}
+.key{border-left:4px solid var(--bad);background:#fff4f4}
+
+/* 小白引导层：“先读这个”框 + 每节引导句 */
+.beginner{border-left:4px solid #d9730a;background:#fff9ee}
+.beginner>.t{font-size:17px;margin-bottom:10px}
+.beginner .bsec{margin:12px 0 6px;font-weight:700;font-size:14.5px;color:#9a4d00;letter-spacing:.3px}
+.beginner .bsec:first-of-type{margin-top:2px}
+.beginner .steps{list-style:none;padding:0;margin:6px 0}
+.beginner .steps li{position:relative;padding-left:34px;margin:8px 0;line-height:1.7}
+.beginner .steps li .k{position:absolute;left:0;top:1px;width:24px;height:24px;border-radius:50%;background:#d9730a;color:#fff;font-size:13px;font-weight:700;text-align:center;line-height:24px}
+.beginner .steps li b{color:#0f1115}
+.beginner .remember{margin-top:10px;padding:10px 14px;background:#fff;border:1px dashed #e3b276;border-radius:8px;font-size:15px}
+.beginner .remember b{color:#b45309}
+table.gloss{font-size:13.5px;margin:6px 0 4px}
+table.gloss th{background:#fff3dd}
+table.gloss td:first-child{white-space:nowrap;font-weight:600}
+table.gloss td:last-child{color:var(--muted);font-size:12.5px;white-space:nowrap}
+.beginner .howto{font-size:14px;line-height:1.75}
+.beginner .howto .must{color:#b42318;font-weight:700}
+.beginner .howto .skip{color:var(--muted)}
+.lead{position:relative;margin:0 0 14px;padding:6px 0 6px 14px;color:var(--muted);font-size:14.5px;line-height:1.7;border-left:3px solid #d0d5dd}
+.lead b{color:#3b414d}
+.lead .lab{display:inline-block;font-size:11.5px;font-weight:700;color:#fff;background:#8a919e;border-radius:4px;padding:0 6px;line-height:18px;vertical-align:2px;margin-right:6px;letter-spacing:.5px}
+
+/* 公式拆解块：紧跟在 .eq 之后，五段式 */
+.fx{margin:10px 0 18px;padding:14px 18px 12px;border:1px solid #d9d0f0;border-left:4px solid var(--purple);border-radius:10px;background:#faf8fe;font-size:15px}
+.fx>.t{font-size:15px;font-weight:700;color:var(--purple);margin-bottom:8px;letter-spacing:.3px}
+.fx .q{margin:0 0 10px;color:#3b414d}
+.fx .q b{color:var(--fg)}
+.fx .fs{margin:12px 0 5px;font-weight:700;font-size:13.5px;color:#5b3aa6;letter-spacing:.3px}
+.fx .fs .n{display:inline-block;min-width:20px;height:20px;line-height:20px;text-align:center;border-radius:50%;background:var(--purple);color:#fff;font-size:12px;margin-right:6px;vertical-align:1px}
+.fx table.sym{font-size:13.5px;margin:4px 0 2px;width:100%}
+.fx table.qa3{font-size:13.5px;margin:4px 0 2px;width:100%;table-layout:fixed}
+.fx table.qa3 th{white-space:normal}
+.fx table.qa3 td{white-space:normal;word-break:normal;overflow-wrap:anywhere}
+.fx table.qa3 col.c1{width:20%}
+.fx table.qa3 col.c2{width:44%}
+.fx table.qa3 col.c3{width:36%}
+.fx table.sym th{background:#efe9f9;text-align:left}
+.fx table.sym td:first-child{white-space:nowrap;font-weight:600;font-family:Cambria,"Times New Roman",serif;font-size:14.5px}
+.fx table.sym td:nth-child(2){color:var(--muted);white-space:nowrap}
+.fx .deriv{margin:6px 0;padding:9px 12px;background:#fff;border:1px dashed #cfc3ea;border-radius:8px;line-height:1.85;font-size:14.5px}
+.fx .deriv .st{display:block;margin:3px 0}
+.fx .deriv .st .ar{color:var(--purple);font-weight:700;margin:0 8px}
+.fx .deriv .why{display:block;color:var(--muted);font-size:13px;margin:2px 0 6px 22px}
+.fx .calc{margin:6px 0;padding:9px 12px;background:#fff;border:1px dashed #cfc3ea;border-radius:8px;line-height:1.85;font-size:14.5px}
+.fx .calc .res{color:#b45309;font-weight:700}
+.fx .qa{margin:6px 0 0}
+.fx .qa p{margin:6px 0;font-size:14px;line-height:1.75}
+.fx .qa p b{color:#5b3aa6}
+.fx .hint{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.fx sub,.fx sup{font-size:.72em}
+
+/* 进阶内容：入门模式下隐藏 */
+.adv{position:relative}
+.adv-label{display:inline-block;font-size:12px;color:#b42318;background:#fde7e7;border-radius:4px;padding:0 6px;margin-bottom:4px}
+body.simple .adv{display:none}
+.simple-hint{display:none;font-size:13px;color:var(--muted);background:#fff;border:1px dashed var(--line);border-radius:8px;padding:6px 12px;margin:10px 0}
+body.simple .simple-hint{display:block}
+
+/* 表格 */
+.tw{overflow-x:auto;margin:14px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;background:var(--card)}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top;line-height:1.6}
+th{background:#f1f3f6;font-weight:600;white-space:nowrap}
+td.c,th.c{text-align:center}
+.y{color:var(--good);font-weight:700}.n{color:var(--bad);font-weight:700}.m{color:var(--warn);font-weight:700}
+
+/* 图与公式 */
+figure{margin:20px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;text-align:center}
+figure svg{max-width:100%;height:auto}
+figcaption{color:var(--muted);font-size:13.5px;margin-top:8px;text-align:center}
+.eq{overflow-x:auto;text-align:center;padding:12px 8px;margin:14px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:1.12em}
+math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math",serif}
+.eq-legend{font-size:14px;margin-top:6px}
+.eq-legend span{display:inline-block;margin:2px 10px}
+
+/* 交互演示 */
+.demo{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:22px 0}
+.demo .demo-title{font-weight:700;margin-bottom:4px}
+.demo .demo-desc{color:var(--muted);font-size:14px;margin-bottom:10px}
+.demo canvas{width:100%;display:block;border-radius:8px;background:#0f1320}
+.demo .ctrl{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;margin-top:12px;font-size:14px}
+.demo .ctrl label{display:flex;align-items:center;gap:8px}
+.demo .ctrl input[type=range]{width:150px}
+.demo .ctrl button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 12px;cursor:pointer}
+.demo .ctrl button:hover{border-color:var(--accent);color:var(--accent)}
+.demo .readout{font-family:Consolas,monospace;font-size:13px;color:var(--fg);background:#f3f5f8;border-radius:6px;padding:6px 10px;margin-top:10px;white-space:pre-wrap}
+
+/* 参考源 */
+.refs{list-style:none;padding-left:0}
+.refs li{margin:8px 0;padding-left:0;line-height:1.6}
+.src{display:inline-block;font-size:11.5px;padding:0 6px;border-radius:4px;margin-right:6px;line-height:19px;vertical-align:1px}
+.src.doc{background:#e6efff;color:#2448b8}.src.paper{background:#f1e6ff;color:#6b21a8}.src.code{background:#e3f6eb;color:#12693b}
+.src.ue{background:#fff0dd;color:#924700}.src.blog{background:#eceff4;color:#4d5562}.src.book{background:#e0f4f4;color:#0b6b69}
+.conf{font-size:12px;color:var(--muted)}
+.cite{font-size:12px;vertical-align:super;margin-left:1px}
+
+/* 分页 */
+.pager{display:flex;justify-content:space-between;gap:16px;margin-top:60px}
+.pager a{flex:1;border:1px solid var(--line);border-radius:10px;padding:12px 16px;background:var(--card);color:var(--fg)}
+.pager a:hover{border-color:var(--accent);text-decoration:none}
+.pager a small{display:block;color:var(--muted)}
+.pager a.next{text-align:right}
+.pager a.todo{opacity:.55;pointer-events:none}
+
+/* 首页卡片 */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;margin:18px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;color:var(--fg);display:block}
+.card:hover{border-color:var(--accent);text-decoration:none;box-shadow:0 2px 10px rgba(51,112,255,.08)}
+.card .no{font-family:Consolas,monospace;color:var(--accent);font-weight:700}
+.card .ti{font-weight:700;margin:2px 0 4px}
+.card .de{font-size:13.5px;color:var(--muted);line-height:1.6}
+.card.todo{opacity:.6}
+.card .st{float:right;font-size:12px}
+.st-done{color:var(--good)}.st-todo{color:var(--muted)}
+
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media (max-width:760px){.two{grid-template-columns:1fr}.three{grid-template-columns:1fr}}
+.small{font-size:13.5px;color:var(--muted)}
+kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:12px;background:#fff}
+
+/* 框架稿：章节结构与要点，正文待补 */
+.badge.draft{background:#fff;border:1px dashed #b8bfcc;color:#646a73;line-height:20px}
+.draft-note{border:1px dashed #c9ced8;background:#fbfbfc;border-radius:10px;padding:10px 16px;margin:16px 0;font-size:14px;color:var(--muted)}
+.draft-note b{color:var(--fg)}
+ul.plan{list-style:none;padding-left:2px;margin:6px 0 4px}
+ul.plan li{position:relative;padding-left:18px;color:#3b414d;margin:3px 0}
+ul.plan li::before{content:"▸";position:absolute;left:2px;color:var(--accent)}
+.sec-lv{display:inline-block;font-size:12px;font-weight:600;line-height:20px;vertical-align:3px;margin-left:8px;padding:0 8px;border-radius:10px}
+.sec-lv.cap{background:#e3f6eb;color:#12693b}.sec-lv.demo{background:#e6efff;color:#2448b8}
+.pos-table th{width:16%}
+.pos-table td ul{margin:0;padding-left:18px}
+.st-draft{color:var(--warn)}
+.card.draft{border-style:dashed}
+.outline-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:16px 0}
+.outline-grid .ol{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+.outline-grid .ol.draft{border-style:dashed}
+.outline-grid .ol .hd{font-weight:700;margin-bottom:4px}
+.outline-grid .ol .hd small{font-weight:400;margin-left:6px}
+.outline-grid .ol ul{list-style:none;padding:0;margin:0;font-size:13px;line-height:1.7;color:#3b414d}
+
+/* 补充材料目录 */
+.rate{color:#e8930c;font-size:13px;letter-spacing:1px;white-space:nowrap}
+.rate .off{color:#d6dae2}
+.tag{display:inline-block;font-size:11.5px;padding:0 6px;border-radius:4px;line-height:19px;margin:1px 4px 1px 0;background:#eceff4;color:#4a5160;white-space:nowrap}
+.tag.m{background:#f1eaff;color:#5b2fb8}
+.tag.ue{background:#fff0dd;color:#924700}
+.tag.rt{background:#e6efff;color:#2448b8}
+.tag.gi{background:#e3f6eb;color:#12693b}
+.tag.no{background:#fde7e7;color:#b42318}
+.mtable td:first-child{white-space:nowrap}
+.mtable .ttl{font-weight:600}
+.mtable .who{color:var(--muted);font-size:13px}
+.mtable .why{font-size:13.5px}
+.grp-note{font-size:13.5px;color:var(--muted);margin:2px 0 10px}
+.pick{display:grid;grid-template-columns:1fr;gap:12px;margin:16px 0}
+.pick .pk{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:12px 16px}
+.pick .pk .h{font-weight:700;margin-bottom:2px}
+.pick .pk .m{font-size:13px;color:var(--muted);margin-bottom:6px}
+.pick .pk .b{font-size:14px;line-height:1.7}
+
+/* 会议精读 */
+figure img{max-width:100%;height:auto;border-radius:6px;display:block;margin:0 auto}
+.two figure{margin:0}
+.tg{display:inline-block;font-size:11.5px;line-height:18px;padding:0 5px;border-radius:4px;margin-right:4px;font-weight:600;vertical-align:1px;white-space:nowrap}
+.tg.say{background:#e6efff;color:#2448b8}.tg.src{background:#e3f6eb;color:#12693b}.tg.exp{background:#fff0dd;color:#924700}.tg.inf{background:#fde7e7;color:#b42318}
+
+</style>
+<script>
+/* GI 知识库 · 公共脚本：目录生成、阅读模式切换、代码复制、滚动高亮 */
+(function () {
+  // 阅读模式：入门 / 完整（进阶内容 .adv 在入门模式下隐藏）
+  var KEY = 'gi-kb-mode';
+  function setMode(m) {
+    document.body.classList.toggle('simple', m === 'simple');
+    document.querySelectorAll('.mode-toggle button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.mode === m);
+    });
+    try { localStorage.setItem(KEY, m); } catch (e) {}
+  }
+  var saved = 'full';
+  try { saved = localStorage.getItem(KEY) || 'full'; } catch (e) {}
+
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.mode-toggle button').forEach(function (b) {
+      b.addEventListener('click', function () { setMode(b.dataset.mode); });
+    });
+    setMode(saved);
+
+    // 目录
+    var toc = document.querySelector('nav.toc');
+    var heads = document.querySelectorAll('main h2[id], main h3[id]');
+    if (toc && heads.length) {
+      heads.forEach(function (h) {
+        var a = document.createElement('a');
+        a.href = '#' + h.id;
+        a.textContent = h.dataset.toc || h.textContent;
+        a.className = h.tagName.toLowerCase();
+        toc.appendChild(a);
+      });
+      var links = toc.querySelectorAll('a[href^="#"]');
+      var onScroll = function () {
+        var cur = null;
+        heads.forEach(function (h) { if (h.getBoundingClientRect().top < 120) cur = h.id; });
+        links.forEach(function (l) { l.classList.toggle('active', l.getAttribute('href') === '#' + cur); });
+      };
+      window.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+    }
+
+    // 代码复制按钮
+    document.querySelectorAll('pre').forEach(function (pre) {
+      var btn = document.createElement('button');
+      btn.className = 'copy';
+      btn.textContent = '复制';
+      btn.addEventListener('click', function () {
+        var text = (pre.querySelector('code') || pre).innerText;
+        var done = function () { btn.textContent = '已复制'; setTimeout(function () { btn.textContent = '复制'; }, 1200); };
+        if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, done); else done();
+      });
+      pre.appendChild(btn);
+    });
+  });
+})();
+
+/* 小工具：canvas 高清适配，返回 2D 上下文与逻辑尺寸 */
+function giCanvas(cv, h) {
+  var dpr = window.devicePixelRatio || 1;
+  var w = cv.clientWidth || 800;
+  cv.style.height = h + 'px';
+  cv.width = Math.round(w * dpr);
+  cv.height = Math.round(h * dpr);
+  var ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx: ctx, w: w, h: h };
+}
+
+</script>
+</head>
+<body>
+<header class="topbar">
+  <a class="home" href="../index.html">GI 知识库</a><span class="cur">/ 11 读懂一个“光追”项目</span><span class="spacer"></span>
+  <div class="mode-toggle"><button data-mode="simple">入门模式</button><button data-mode="full">完整模式</button></div>
+</header>
+<div class="layout">
+<nav class="toc"><div class="toc-title">本篇目录</div></nav>
+<main>
+
+<h1>11 读懂一个“光追”项目：抓帧实战</h1>
+<p class="subtitle">用 RenderDoc、UE 自带的分析工具和厂商 profiler，把一帧画面按 Pass 拆开，逐个对上前面学过的技术，再找出最贵的那一块</p>
+<div class="meta"><span class="badge lv1">入门</span><span class="badge lv2">含进阶内容</span><span class="badge b-mobile">移动端重点</span><span class="badge">阅读约 50 分钟</span></div>
+<div class="simple-hint">当前是入门模式，工具细节、伪代码和计数器解读已折叠。点右上角“完整模式”可展开。</div>
+
+<div class="box tldr"><div class="t">一句话结论</div>
+<p>读懂一个 GI 方案最快的方法是<b>抓一帧</b>：先找到 GBuffer、阴影、最终合成这几个锚点，再按“<b>哪个 Pass 写了这张纹理、哪些 Pass 读了它</b>”把 Pass 串成数据流，最后用四问模型给每个 Pass 定性。Pass 名可能被剥离、被改名，<b>数据流不会骗人</b>。定性之后，再用分辨率缩放实验和开关实验找出钱花在哪里。</p></div>
+
+<div class="box beginner"><div class="t">小白先读这个（5 分钟，不用懂任何术语）</div>
+
+<div class="bsec">① 这一篇要解决什么问题</div>
+<p>前面十篇讲的是“GI 是怎么做的”。这一篇反过来：<b>给你一个陌生的游戏，怎么通过“抓一帧”搞清楚它的 GI 是怎么做的</b>——用了哪些技术、每一步在哪、钱花在了哪里。</p>
+<p>“抓帧”就是把游戏运行中的某一帧“暂停并录像”：GPU 这一步画了什么、读了哪张图、写了哪张图、花了多少时间，全部记录下来，然后慢慢回放分析。它是学 GI 最直观的办法——比看十篇论文更快。但一帧里有几百个步骤，名字还常常被抹掉，新手打开 RenderDoc 只能看到满屏的 vkCmdDrawIndexed，根本无从下手。这一篇给一套<b>不用看名字也能读</b>的方法。</p>
+
+<div class="bsec">② 核心想法，三步</div>
+<ol class="steps">
+<li><span class="k">1</span><b>先立骨架：找四个“锚点”。</b>不管什么游戏，一帧里一定有这几步：<b>GBuffer</b>（把法线、颜色、粗糙度分别画成几张图）、<b>阴影</b>（从光源视角只画深度）、<b>光照合成</b>（把所有东西乘起来得到最终颜色）、<b>后处理</b>（抗锯齿、色调映射）。认出这四步，几百个 Pass 就被切成了几段，GI 相关的步骤几乎都夹在“GBuffer 之后、光照合成之前”。</li>
+<li><span class="k">2</span><b>再挂血肉：找“缓存”，顺着它画数据流。</b>GI 方案的核心几乎都是某种<b>缓存</b>——探针图集、Surface Cache、距离场、历史缓冲。它们有两个共同特征：<b>跨帧存在</b>（帧开始时就有内容，不是被清空的）、<b>写一次读多次</b>（一个 Pass 写，好几个 Pass 读）。找到这些纹理，再问“谁写了它、谁读了它”，相关的 Pass 就自动串成了一条数据流。</li>
+<li><span class="k">3</span><b>定性：每个 Pass 过一遍“四问”。</b>在哪采样（像素还是探针）？和什么求交（深度、距离场还是三角形）？命中点亮度从哪来（重新算还是查缓存）？怎么降噪（时域、空域、世界空间）？答完这四个问题，就能对到 02–09 篇讲过的某种技术上。<b>名字可能被抹掉，但数据流不会骗人。</b></li>
+</ol>
+
+<div class="bsec">③ 本篇会碰到的新词（现在只需眼熟，不用记住）</div>
+<div class="tw"><table class="gloss">
+<tr><th>词</th><th>一句话解释</th><th>详见</th></tr>
+<tr><td>抓帧</td><td>把某一帧 GPU 做的所有事录下来，回放分析</td><td>第 1 节</td></tr>
+<tr><td>RenderDoc</td><td>最常用的抓帧工具：能看每个 Draw/Dispatch 的输入输出，但计时不可信</td><td>第 1、8.2 节</td></tr>
+<tr><td>厂商 profiler</td><td>Arm Mali / 高通 Adreno 等的官方分析工具，能看真实耗时和硬件计数器</td><td>第 1、8 节</td></tr>
+<tr><td>Pass / Draw / Dispatch</td><td>GPU 的一次“干活”：Draw 画三角形，Dispatch 跑 compute shader</td><td>第 1 节</td></tr>
+<tr><td>GBuffer</td><td>把每个像素的材质属性（法线、反照率、粗糙度）分别画成的几张全屏图，供后面的 Pass 读取</td><td>第 3.1 节</td></tr>
+<tr><td>Base Pass</td><td>逐像素计算材质并写出颜色的那一步；移动前向管线上光照也在这里算完</td><td>第 3.1 节</td></tr>
+<tr><td>锚点</td><td>一帧里一定存在的四个阶段：GBuffer、阴影、光照合成、后处理</td><td>第 3.1 节</td></tr>
+<tr><td>数据流</td><td>“哪张纹理被谁写、被谁读”的关系图</td><td>第 3.3 节</td></tr>
+<tr><td>四问模型</td><td>在哪采样 / 和什么求交 / 亮度从哪来 / 怎么降噪</td><td>第 3.4 节</td></tr>
+<tr><td>r.RDG.Events</td><td>UE 的开关：让 Pass 带上名字，抓帧可读</td><td>第 2 节</td></tr>
+</table></div>
+
+<div class="bsec">④ 怎么读这一篇</div>
+<p class="howto"><span class="must">必读：</span>第 1 节的工具表、第 3 节全部（<b>锚点 → 缓存 → 数据流 → 四问，全篇的核心方法</b>）、第 4 节的速查表、第 8.1–8.2 节（先确认是 GPU 瓶颈、只信真计时）、第 9 节（排查清单，可直接当手册用）、第 10 节（一页纸流程）。<br>
+<span class="skip">可以跳过：</span>第 2 节的 CVar 细节、第 5–7 节的三个实例（需要动手时再回来）、8.3–8.4、<span class="skip">第 4.1 节的演示。</span><br>
+<span class="skip">卡住了：</span>“四问模型是哪四问”→ 回 <a href="../00-overview/index.html">00 篇</a>第 3 节；“GBuffer 是什么”→ 看本篇第 3.1 节下面的说明，材质参数（反照率、粗糙度）见 <a href="../01-math/index.html">01 篇</a>第 3 节；“各技术抓帧特征”→ 回 <a href="../03-ao/index.html">03</a>–<a href="../09-denoise-temporal/index.html">09</a> 各篇的“抓帧时它长什么样”一节；想把识别结果对到配方上 → 去 <a href="../10-hybrid-pipeline/index.html">10 篇</a>第 4 节。</p>
+
+<div class="remember"><b>读完只要记住一句话：</b>读一帧的顺序是<b>先立骨架（四个锚点）、再挂血肉（找跨帧存在、写一次读多次的“缓存”，顺着它画数据流）、最后定性（每个 Pass 过一遍四问）</b>。<b>名字可能被抹掉，数据流不会骗人。</b>性能问题则要先确认是 GPU 瓶颈、只信真实运行时的计时。</div>
+</div>
+<h2 id="pos">本篇定位</h2>
+<div class="tw"><table class="pos-table">
+<tr><th>解决什么问题</th><td>拿到一个程序或一份抓帧，怎么快速知道它的 GI 由哪些组件组成、每个组件对应前面哪一篇、钱花在哪里、画面问题出在哪一级</td></tr>
+<tr><th>前置篇</th><td>00 篇第 10 节（Pass 名表）、02–09 各篇的“抓帧时它长什么样”、10 篇的配方 A–D 与预算方法</td></tr>
+<tr><th>四问模型</th><td>作为给每个 Pass 定性的检查表：它在哪采样、和什么求交、命中点亮度从哪来、怎么降噪与复用</td></tr>
+<tr><th>本篇重点</th><td>第 3 节数据流阅读法、第 4 节识别特征速查表（全系列抓帧知识的汇总）、第 8 节性能定位。两个演示：Pass 识别练习、分辨率缩放拟合</td></tr>
+</table></div>
+<p class="small">本篇的实例只使用公开可得的对象：UE 自带的模板工程、开源的 Vulkan 样例，以及专门为练习构造的<b>虚构</b>抓帧。所有 Pass 名、CVar 都以文中注明的版本为准，不同版本会有出入。</p>
+
+<h2 id="s1" data-toc="1. 工具准备">1. 工具准备 <span class="badge lv1">入门</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>分析一帧要回答三个问题：做了什么、结果长什么样、花了多少——没有单个工具全擅长，所以要组合用。这一节是一张工具表：RenderDoc、UE ProfileGPU / stat GPU、厂商 profiler 各自擅长什么。</p>
+<p>分析一帧画面要回答三类问题：<b>做了什么</b>（调用序列、绑定了哪些资源）、<b>结果长什么样</b>（每张纹理的内容）、<b>花了多少</b>（耗时、带宽、硬件单元的忙闲）。没有一个工具能把三件事都做好，通常要组合使用。</p>
+
+<div class="box analogy"><div class="t">类比：拆一台机器</div>
+<p>RenderDoc 像是<b>把机器停下来、逐个零件拆开看</b>：每个零件长什么样、和谁连着，一清二楚，但看不出机器转起来时哪里发烫。厂商 profiler 像是<b>在机器运转时贴温度计和电流表</b>：能看到哪里最忙，但看不清零件的细节。UE 自带的 ProfileGPU / stat GPU 介于两者之间，按引擎自己的模块分组计时，最适合先粗看一眼。</p></div>
+
+<div class="tw"><table>
+<tr><th style="width:20%">工具</th><th>擅长回答</th><th>移动端要点</th></tr>
+<tr><td><b>RenderDoc</b>[1]</td><td>调用序列、每个 Draw / Dispatch 的输入输出、纹理内容、管线状态、着色器源码与调试</td><td>支持 Android 上的 Vulkan 和 OpenGL ES。需要可调试（debuggable）的包，通过 adb 连接设备抓帧，在 PC 上回放分析。光追只在 Vulkan 下可见</td></tr>
+<tr><td><b>UE ProfileGPU</b><br><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd></td><td>按引擎分组的 GPU 耗时树，一眼看出 Lumen、阴影、后处理各占多少</td><td>真机上可以用控制台命令触发，结果写到日志 <span class="conf">（移动端 GPU 计时的支持程度需按设备核对）</span></td></tr>
+<tr><td><b>stat GPU</b> / <b>stat unit</b></td><td>实时显示各类别的 GPU 耗时、帧时间、游戏线程 / 渲染线程 / GPU 谁是瓶颈</td><td>先用 <code>stat unit</code> 判断是不是 GPU 瓶颈，再往下看</td></tr>
+<tr><td><b>Unreal Insights</b>[2]</td><td>一段时间内的帧时间曲线、CPU / GPU 事件时间线，适合找“偶尔卡一下”</td><td>可以从设备上录制 trace 再拉到 PC 分析</td></tr>
+<tr><td><b>Arm Performance Studio</b>[4]</td><td>Streamline：Mali GPU 硬件计数器（各单元利用率、外部读写带宽）；Frame Advisor：抓帧并分析 render pass 与带宽 <span class="conf">（功能范围需按版本核对）</span></td><td>Mali / Immortalis 机型首选</td></tr>
+<tr><td><b>Snapdragon Profiler</b>[5]</td><td>Adreno GPU 的实时计数器、系统 trace、单帧快照</td><td>Adreno 机型首选</td></tr>
+<tr><td><b>Android GPU Inspector</b>[6]</td><td>系统级 trace（基于 Perfetto，含 GPU 计数器）、Vulkan 单帧分析</td><td>跨厂商，但计数器种类取决于设备驱动支持</td></tr>
+</table></div>
+
+<div class="adv"><span class="adv-label">进阶</span>
+<p><b>Android 上用 RenderDoc 抓帧的前置条件</b>（细节以 RenderDoc 文档的 Android 章节为准）：</p>
+<ul>
+<li><b>可调试的包</b>：RenderDoc 需要把自己的层注入到应用进程里，这要求 APK 是 debuggable 的（或设备已 root）。UE 的 Development 包默认满足；Shipping 包一般不满足。</li>
+<li><b>图形 API</b>：Vulkan 和 GLES 都能抓，但光追（加速结构、Ray Query）只存在于 Vulkan。如果项目在某些机型上回退到 GLES，那一份抓帧里就不会有光追。</li>
+<li><b>回放环境</b>：抓到的帧在设备上回放，PC 端通过远程连接查看。纹理内容、管线状态都是真实的；但<b>回放时测到的耗时不可靠</b>，不能当性能数据用（第 8 节）。</li>
+<li><b>UE 里的集成</b>：编辑器和 PC 平台有 RenderDoc 插件，可以在视口里一键抓帧，或用控制台命令 <code>renderdoc.CaptureFrame</code> （UE 4.27 RenderDocPlugin 源码中注册了该命令及 renderdoc.CapturePIE；插件随引擎附带，也可用 <code>-AttachRenderDoc</code> 启动参数）[3]。</li>
+</ul>
+</div>
+
+<h2 id="s2" data-toc="2. 让抓帧可读">2. 让抓帧可读：开启事件名与调试信息 <span class="badge lv1">入门</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>不设置的话抓帧里全是没名字的 vkCmdDispatch。这一节列出抓帧前要打开的几个开关（r.RDG.Events、网格事件名、着色器调试信息），让 Pass 带上可读的名字。</p>
+<p>不做任何设置直接抓帧，看到的往往是几千个没有名字的 <code>vkCmdDispatch</code> 和 <code>vkCmdDrawIndexed</code>。抓帧之前，先让引擎把“这是哪个 Pass”的标签打进命令流里。</p>
+
+<div class="tw"><table>
+<tr><th style="width:30%">设置</th><th>作用</th></tr>
+<tr><td><code>r.RDG.Events</code></td><td>让渲染依赖图（RDG）中的每个 Pass 带上事件名，事件树里出现 <code>LumenScreenProbeGather</code>、<code>HZB</code> 这样的分组 （UE 5.9：0 关闭、1 默认开启并遵守 RDG_EVENT_SCOPE_FINAL、2 全部开启）</td></tr>
+<tr><td><code>r.EmitMeshDrawEvents 1</code></td><td>给每个网格绘制加上材质名 / 网格名，方便在 Base Pass 里找到特定物体 （UE 5.9 中名称不变，默认 0）</td></tr>
+<tr><td>着色器调试信息</td><td>保留着色器的符号和源码，RenderDoc 里就能看到 HLSL 而不只是 SPIR-V 反汇编。UE 中相关 CVar 如 <code>r.Shaders.Symbols</code>、<code>r.Shaders.Optimize</code> （UE 5.9 中均存在：r.Shaders.Symbols 默认 0、r.Shaders.Optimize 默认 1）</td></tr>
+<tr><td>包类型</td><td>用 <b>Development</b> 或 <b>Test</b> 包抓帧。Shipping 包会剥离事件名，而且通常不可调试</td></tr>
+</table></div>
+
+<div class="box warn"><div class="t">注意：开了调试信息的帧，耗时会变</div>
+<p>事件名本身开销很小；但关闭着色器优化会让着色器变慢，得到的耗时不能代表发布版本。<b>“看结构”和“测性能”最好分两次做</b>：结构用带调试信息的包抓，性能用接近发布配置的包测。</p></div>
+
+<p>如果拿到的抓帧<b>没有任何事件名</b>（比如来自 Shipping 包），也不必放弃：第 3 节的数据流方法和第 4 节的识别特征，本来就是为“名字靠不住”的情况设计的。</p>
+
+<h2 id="s3" data-toc="3. 阅读方法">3. 阅读方法：从数据流而不是从名字入手 <span class="badge lv2">进阶</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span><b>全篇的核心方法。</b>先找四个锚点把帧切段（3.1），再找“跨帧存在、写一次读多次”的缓存纹理（3.2），顺着它们的读写关系画出数据流（3.3），最后每个 Pass 过一遍四问模型定性（3.4）。</p>
+<p>一帧里可能有几百个 Pass。逐个看是看不完的。高效的做法是<b>先立骨架、再挂血肉</b>：找到几个一定存在的锚点，把帧切成几段；再找出“GI 缓存”这类关键资源，顺着它们的读写关系把相关 Pass 串起来。</p>
+
+<h3 id="s3-1">3.1 先找锚点</h3>
+<p>无论用什么 GI 方案，这几个阶段几乎一定存在，而且特征明显：</p>
+<div class="tw"><table>
+<tr><th style="width:18%">锚点</th><th>怎么认</th><th>它把帧切成</th></tr>
+<tr><td><b>深度 / GBuffer</b></td><td>大量 Draw，同时写多张全分辨率渲染目标（法线、反照率、粗糙度……）和深度；移动前向管线则是一个写颜色 + 深度的 Base Pass</td><td>之前：场景数据更新（加速结构、SDF、Surface Cache 捕获可能在这里）</td></tr>
+<tr><td><b>阴影</b></td><td>从光源视角的一串只写深度的 Draw，输出是阴影贴图（常为 D16 / D32，或图集）</td><td>直接光的一部分；光追阴影会在这附近出现</td></tr>
+<tr><td><b>光照合成</b></td><td>读 GBuffer + 阴影 + 各种 GI 结果，写场景颜色（HDR 格式，如 R11G11B10F 或 RGBA16F）</td><td>之前：所有 GI 计算；之后：半透明、后处理</td></tr>
+<tr><td><b>后处理 / 输出</b></td><td>TAA / TSR / 超分、Bloom、色调映射，最后写到交换链</td><td>帧的结尾</td></tr>
+</table></div>
+<p>锚点找到之后，GI 相关的工作基本都夹在“GBuffer 之后、光照合成之前”这一段里，有时还有一部分在帧的最开始（场景数据更新）。</p>
+
+<div class="box key"><div class="t">GBuffer 是什么：先把每个像素的“材质属性”画成几张图</div>
+<p>画一个物体要经过两步：<b>先弄清“这个像素是什么材质”</b>（法线朝哪、颜色是什么、有多粗糙），<b>再算“这个材质被光照亮后是什么颜色”</b>。延迟渲染把这两步拆开：第一步不直接算光照，而是把每个像素的材质属性分别写进几张和屏幕一样大的图里——法线一张、反照率一张、粗糙度等一张——这几张图合称 GBuffer（G 是 Geometry，“几何信息”的意思）。</p>
+<p>第二步的光照 Pass 不再读模型，只读这几张图：对每个像素，取出它的法线、反照率、粗糙度，再加上阴影和 GI 的结果，算出最终颜色。所以后面各篇说“从 GBuffer 拿法线和粗糙度”“GBuffer 没有噪声”，指的都是这几张图：它们是光栅化直接画出来的，干净、稳定，常被降噪器用来判断相邻两个像素是不是同一个表面。</p>
+<p>UE 的移动管线默认是<b>前向渲染</b>，上面两步在同一个 Pass 里一次做完，这个 Pass 就是 <b>Base Pass</b>：它逐像素计算材质，并当场算完光照、写出最终颜色，所以没有单独的 GBuffer。抓帧时看到“移动前向管线没有 GBuffer，拿不到法线图”这样的说法，原因就在这里；烘焙的 GI（Lightmap、探针）也是在 Base Pass 里被采样的。开启移动延迟渲染后，才会多出单独的 GBuffer 和光照 Pass。</p></div>
+
+<h3 id="s3-2">3.2 再找“写一次、读多次”或“跨帧保留”的纹理</h3>
+<p>GI 方案的核心几乎总是某种<b>缓存</b>：探针图集、Surface Cache、Global SDF、历史缓冲。它们有两个共同点：</p>
+<ul>
+<li><b>跨帧存在</b>：帧开始时就有内容（不是被清空的），帧结束时也不被丢弃。连续抓两帧，同一个资源 ID 一直在。</li>
+<li><b>读者多</b>：一个 Pass 写入（或部分更新），之后有好几个 Pass 读取。</li>
+</ul>
+<p>在 RenderDoc 的 Resource Inspector 里打开一个资源，可以看到它在整帧里被哪些事件使用、是读还是写。<b>把“读者多、跨帧存在”的资源挑出来，基本就找到了这个方案的 GI 缓存。</b>再看它的维度和格式：3D 单通道是 SDF，由 8×8 / 16×16 小块拼成的是探针图集，和屏幕同尺寸成对出现的是时域历史（第 4 节）。</p>
+
+<h3 id="s3-3">3.3 按资源追踪，画出数据流</h3>
+<p>从光照合成 Pass 出发<b>倒着追</b>：它读的每一张 GI 相关纹理，是谁写的？那个 Pass 又读了什么？一路追到场景数据为止。每追一步记一行：</p>
+<div class="adv"><span class="adv-label">进阶</span>
+<pre><code class="text">// 资源追踪记录（示例格式，内容为虚构）
+资源            格式 / 尺寸              写入者              读取者                 跨帧
+-----------------------------------------------------------------------------------------
+Tex#812         R8 / 960×540             Dispatch #1203      Lighting #1490         否
+Tex#640         RGBA16F / 2048×512 图集  Dispatch #1180      #1203, #1490           是   ← 缓存
+Buf#77          结构化 / 每像素 32B      Dispatch #1310      #1311, #1312（下一帧） 是   ← 蓄水池？
+Tex#901 / #902  RGBA16F / 960×540 成对   #1330 写 902 读 901 下一帧对调         是   ← 时域历史</code></pre>
+</div>
+<p>追完之后把这些行画成一张从左到右的图：左边是场景数据和缓存，中间是追踪和滤波，右边是合成。这张图就是这个项目 GI 的“电路图”，后面的定性、性能分析、问题排查都在它上面进行。</p>
+
+<h3 id="s3-4">3.4 用四问模型定性</h3>
+<p>数据流图上的每个 GI 相关 Pass，都用四问过一遍。答不上来的那一问，就是下一步要去看着色器源码的地方。</p>
+<div class="tw"><table>
+<tr><th style="width:22%">问题</th><th>从抓帧的哪里找答案</th></tr>
+<tr><td><b>在哪采样？</b></td><td>Dispatch 的尺寸：和屏幕成比例 → 屏幕像素 / 屏幕探针；和探针数成比例 → 世界空间探针；和物体 / Card 数相关 → 表面缓存</td></tr>
+<tr><td><b>和什么求交？</b></td><td>绑定的资源：HZB / 深度 → 屏幕空间；3D 单通道纹理 → SDF；RGBA 3D 纹理 → 体素；加速结构 → 硬件光追；什么都没有、只采样贴图 → 预计算</td></tr>
+<tr><td><b>命中点亮度从哪来？</b></td><td>追踪 Pass 之后读了什么：上一帧场景颜色 → 屏幕空间复用；Surface Cache / 体素光照 → 缓存；探针图集 → 探针；命中后又做了一次材质着色 → Hit Lighting</td></tr>
+<tr><td><b>怎么降噪与复用？</b></td><td>追踪之后的 Pass：成对历史纹理 → 时域累积；同 shader 多次 Dispatch → À-Trous；滞后混合写回图集 → 探针时域；结构化缓冲成对出现 → ReSTIR</td></tr>
+</table></div>
+
+<div class="box key"><div class="t">为什么不能只看名字</div>
+<p>名字只告诉你作者<b>想</b>做什么。同一个叫 <code>SSGI</code> 的 Pass，在一个项目里是真的屏幕空间追踪，在另一个项目里可能只是对探针结果做了一次屏幕空间的遮蔽修正。资源的格式、尺寸、读写关系和着色器里的循环，才说明它<b>实际</b>做了什么。</p></div>
+
+<h2 id="s4" data-toc="4. 识别特征速查">4. 各技术的识别特征速查 <span class="badge lv2">进阶</span><span class="sec-lv demo">演示</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>一张速查表：02–09 篇每种技术在抓帧里的识别特征——Pass 名关键字、Dispatch/Draw 形状、典型输入输出。<b>读帧时对着它查。</b>4.1 有一个 Pass 识别练习。</p>
+<p>这张表汇总了 02–09 篇“抓帧时它长什么样”一节的内容。<b>Pass 名关键字</b>一列以 UE5 桌面渲染器、开启 <code>r.RDG.Events</code> 时为准，仅作提示（各篇已对照 UE 4.27 源码核对的事件名见各篇抓帧一节；UE5 独有事件名未能逐一核对）；其余几列是与引擎无关的结构特征，在任何项目里都适用。</p>
+
+<div class="tw"><table>
+<tr><th style="width:13%">技术</th><th style="width:17%">Pass 名关键字（UE）</th><th>Dispatch / Draw 形状</th><th>典型输入</th><th>典型输出</th><th style="width:8%">详见</th></tr>
+<tr><td><b>Lightmap / VLM</b></td><td>无独立 Pass，混在 BasePass</td><td>不单独出现，体现为 Base Pass 着色器里的额外采样</td><td>2D Lightmap 图集、VLM 的 3D brick 图集 + 间接表</td><td>—（直接进入着色结果）</td><td>02 §8</td></tr>
+<tr><td><b>反射捕获</b></td><td>运行时无独立 Pass；编辑器中如 UpdateReflectionCaptures</td><td>同上</td><td>Cubemap 数组（带 mip，越粗糙采样越低的 mip）</td><td>—</td><td>02 §8</td></tr>
+<tr><td><b>SSAO / GTAO</b></td><td>AmbientOcclusion、GTAO、HorizonSearch</td><td>全屏或半分辨率；常跟着空域 / 时域滤波和上采样</td><td>深度（或 HZB）、法线、小噪声纹理</td><td><b>单通道 R8 / R16F</b>，墙角偏暗、平面接近白；带 bent normal 时 RGBA8</td><td>03 §9</td></tr>
+<tr><td><b>HZB</b></td><td>HZB、BuildHZB</td><td><b>一串尺寸逐级减半</b>的 Draw / Dispatch，每级读上一级</td><td>深度</td><td>单通道 R16F / R32F 的 mip 链（可能同时存 min / max）</td><td>04 §9</td></tr>
+<tr><td><b>SSR / SSGI</b></td><td>ScreenSpaceReflections、SSGI</td><td>全屏或半分辨率；shader 里有<b>次数可变的步进循环</b>，反复采样 HZB 不同 mip</td><td>HZB、深度、GBuffer、<b>上一帧场景颜色</b></td><td>RGBA16F，Alpha 存置信度 / 命中距离</td><td>04 §9</td></tr>
+<tr><td><b>平面反射</b></td><td>Planar Reflection 的自定义名</td><td><b>一整套额外的场景渲染</b>（自己的 Base Pass 和光照）</td><td>镜像后的相机</td><td>单独的 RT</td><td>04 §9</td></tr>
+<tr><td><b>动态探针（DDGI 类）</b></td><td>项目自定义</td><td>追踪 Dispatch 的维度为<b>（每探针光线数，探针数，层数）</b>；混合用 8×8 / 16×16 线程组</td><td>场景表示（BVH / SDF / 代理）、上一帧探针图集</td><td><b>由 8×8（彩色、模糊）和 16×16（灰度）小块拼成的图集</b>；每探针一个纹素的偏移 / 状态纹理</td><td>05 §9</td></tr>
+<tr><td><b>Global SDF</b></td><td>GlobalDistanceField、UpdateGlobalDistanceField</td><td>按 clipmap 级别分组的 compute；相机快速移动时数量激增</td><td>Mesh SDF 图集</td><td><b>单通道 3D 纹理</b>（或 3D 图集 + 页表），切片看起来“错位拼接”</td><td>06 §9</td></tr>
+<tr><td><b>DFAO / 距离场阴影</b></td><td>DistanceFieldAO、RayTracedDistanceFieldShadow</td><td>tile 剔除（输出 buffer）→ 低分辨率锥追踪 → 上采样</td><td>Global SDF、Mesh SDF 图集</td><td>低分辨率 AO + bent normal；屏幕空间阴影遮罩</td><td>06 §9</td></tr>
+<tr><td><b>体素锥追踪</b></td><td>项目自定义</td><td>体素化 Draw（三轴投影）→ 生成 mip → 每像素几次 3D 采样的循环</td><td>场景几何</td><td><b>RGBA 3D 纹理 + mip 链</b></td><td>06 §9</td></tr>
+<tr><td><b>Lumen Scene</b></td><td>LumenSceneUpdate、CardCapture、LumenSceneLighting</td><td>Card 捕获是一批小视口的光栅化；光照更新按 tile</td><td>网格、光源</td><td><b>由很多小矩形拼成的 Surface Cache 图集</b>（反照率、法线、光照各一张）</td><td>07 §12</td></tr>
+<tr><td><b>Lumen 最终收集</b></td><td>LumenScreenProbeGather、RadianceCache</td><td>探针放置 → 屏幕追踪 → 世界追踪 → 滤波 → 积分 → 时域</td><td>HZB、Global SDF 或 BVH、Surface Cache</td><td>屏幕探针图集（尺寸和屏幕成比例）；Radiance Cache 图集（跟随相机分级）</td><td>07 §12</td></tr>
+<tr><td><b>Lumen 反射</b></td><td>LumenReflections</td><td>反射光线生成 → 追踪 → 降噪 → 时域</td><td>同上</td><td>反射颜色</td><td>07 §12</td></tr>
+<tr><td><b>硬件光追</b></td><td>RayTracing、BuildAccelerationStructure</td><td><code>vkCmdBuildAccelerationStructures</code>；<code>DispatchRays</code> / <code>vkCmdTraceRays</code>；或普通 compute 里含 <b>rayQuery</b> 指令</td><td><b>AccelerationStructure 类型的资源</b></td><td>取决于用途（阴影遮罩、反射颜色、探针光线数据）</td><td>08 §8</td></tr>
+<tr><td><b>时域累积</b></td><td>Temporal、History</td><td>与输入同尺寸的一个 Dispatch</td><td>当前帧结果、<b>上一帧历史</b>、运动向量、上一帧深度 / 法线</td><td><b>同尺寸同格式的新历史；下一帧读写对调</b>（ping-pong）</td><td>09 §10</td></tr>
+<tr><td><b>À-Trous 空域滤波</b></td><td>项目自定义（如 Atrous、SpatialFilter）</td><td><b>连续 3～5 个尺寸、shader 相同的 Dispatch</b>，常量里只有步长（1、2、4、8…）不同</td><td>上一轮输出、深度、法线、方差</td><td>同尺寸</td><td>09 §10</td></tr>
+<tr><td><b>ReSTIR</b></td><td>项目自定义；UE 的 MegaLights 有独立分组</td><td>候选生成 → 时域复用 → 空域复用</td><td><b>成对的结构化缓冲</b>（每像素一个蓄水池）</td><td>同上</td><td>09 §10</td></tr>
+</table></div>
+
+<div class="box capture"><div class="t">三条最快的识别线索</div>
+<ul>
+<li><b>看格式</b>：单通道 → 遮蔽、深度或距离；RGBA16F → 光照或反射；结构化缓冲 → 光线数据或蓄水池；AccelerationStructure → 硬件光追。</li>
+<li><b>看尺寸</b>：和屏幕成比例 → 屏幕空间；固定的 2 的幂次 → 缓存或图集；三维 → SDF 或体素。</li>
+<li><b>看跨帧</b>：成对对调 → 时域历史；一直存在且部分更新 → 世界空间缓存。</li>
+</ul></div>
+
+<h3 id="s4-1">4.1 演示：Pass 识别练习</h3>
+<div class="demo"><div class="demo-title">演示：给一份虚构抓帧里的 Pass 定性</div>
+<div class="demo-desc">下面是一份<b>为练习构造的虚构抓帧</b>的 Pass 列表（名字已被剥离，只剩编号）。点击左侧列表里的一个 Pass，右侧画布显示它的输入输出资源；在下拉框里选择你认为它是什么技术，点“检查”看答案和提示。</div>
+<canvas id="pid" width="720" height="260"></canvas>
+<div class="ctrl">
+<label>Pass <select id="pid-p"></select></label>
+<label>它是 <select id="pid-a"></select></label>
+<button id="pid-chk">检查</button>
+<button id="pid-all">显示全部答案</button>
+<button id="pid-reset">重新开始</button>
+</div>
+<div class="readout" id="pid-out"></div></div>
+<p class="small">这份虚构抓帧按 10 篇配方 B（动态探针）+ GTAO + SSR + 时域降噪的思路构造，格式、尺寸都是示意。练习完可以对照第 3.3 节的方法，把它画成一张数据流图。</p>
+
+<h2 id="s5" data-toc="5. 实例一：UE 桌面管线">5. 实例一：UE 桌面管线（Lumen）的一帧 <span class="badge lv2">进阶</span><span class="sec-lv cap">抓帧</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>实例一：用 UE5 模板工程（开启 Lumen）抓一帧，按帧内顺序列出 GI 相关阶段，逐项核对四问（5.1），再看耗时分布和优化入口（5.2）。<span class="skip">需要动手时再回来。</span></p>
+<p>练习对象：UE5 自带的任意一个模板工程（例如第三人称模板），默认开启 Lumen GI 与 Lumen 反射，在 PC 上用 Development 配置运行，开启 <code>r.RDG.Events</code> 后用 ProfileGPU 或 RenderDoc 抓一帧。下面按帧内顺序列出 GI 相关的阶段，<b>具体事件名和先后顺序随版本变化</b> <span class="conf">（以 UE 5.x 为参考；UE5 源码需授权访问，未能逐一核对）</span>，以 <code>DeferredShadingRenderer.cpp</code> 中 <code>Render()</code> 的调用顺序为权威来源[7]。</p>
+
+<div class="tw"><table>
+<tr><th style="width:5%">#</th><th style="width:26%">阶段（事件名关键字）</th><th>做什么</th><th>看哪张资源</th><th style="width:9%">对应</th></tr>
+<tr><td>1</td><td>场景数据更新<br>（GPUScene、DistanceField、LumenSceneUpdate / CardCapture）</td><td>上传物体变换；更新 Global SDF；把新出现或需要刷新的 Card 光栅化到 Surface Cache</td><td>Global SDF 的 3D 纹理；Surface Cache 反照率 / 法线图集</td><td>06、07 §2–3</td></tr>
+<tr><td>2</td><td>PrePass / BasePass</td><td>写深度和 GBuffer</td><td>GBuffer A–D（法线、反照率、粗糙度 / 金属度）</td><td>锚点</td></tr>
+<tr><td>3</td><td>HZB</td><td>由深度生成 mip 链</td><td>R16F / R32F mip 链</td><td>04 §3</td></tr>
+<tr><td>4</td><td>阴影（ShadowDepths / VirtualShadowMaps）</td><td>直接光阴影</td><td>阴影贴图或虚拟阴影页</td><td>锚点</td></tr>
+<tr><td>5</td><td>LumenSceneLighting</td><td>给 Surface Cache 算直接光和 Radiosity（间接光的多次反弹）</td><td>Surface Cache 光照图集：只有一部分 Card 被更新</td><td>07 §3</td></tr>
+<tr><td>6</td><td>LumenScreenProbeGather</td><td>放置屏幕探针 → 屏幕追踪（HZB）→ 世界追踪（SDF 或 BVH）→ 查 Surface Cache / Radiance Cache → 滤波 → 积分 → 时域</td><td>屏幕探针图集；Radiance Cache 图集；输出的间接漫反射</td><td>07 §6</td></tr>
+<tr><td>7</td><td>LumenReflections</td><td>对光滑表面单独追踪反射光线，粗糙表面复用探针结果</td><td>反射颜色（半分辨率或更低）和它的时域历史</td><td>07 §7</td></tr>
+<tr><td>8</td><td>DiffuseIndirectAndAO</td><td>把间接漫反射、反射、短距离 AO 合成到场景颜色</td><td>场景颜色</td><td>07 §1、锚点</td></tr>
+<tr><td>9</td><td>Lights（直接光）、Translucency</td><td>延迟光照、半透明</td><td>场景颜色</td><td>—</td></tr>
+<tr><td>10</td><td>PostProcessing &gt; TemporalSuperResolution 等</td><td>时域超分、后处理</td><td>输出分辨率的颜色</td><td>09 §7</td></tr>
+</table></div>
+
+<h3 id="s5-1">5.1 逐项核对四问</h3>
+<p>按第 3.4 节的方法，对第 6 步 ScreenProbeGather 过一遍四问，答案应该和 07 篇一致：</p>
+<ul>
+<li><b>在哪采样</b>：屏幕探针图集的尺寸和屏幕分辨率成比例（每 16×16 像素左右一个探针，再加自适应探针） → 屏幕空间放置的探针。</li>
+<li><b>和什么求交</b>：屏幕追踪阶段绑定了 HZB；世界追踪阶段绑定了 Global SDF（软件追踪）或加速结构（硬件追踪） → 分段的回退链。</li>
+<li><b>命中点亮度</b>：世界追踪之后读 Surface Cache 光照图集；远处读 Radiance Cache → 表面缓存 + 探针缓存。</li>
+<li><b>降噪与复用</b>：探针空间的滤波 Pass 之后，有一个读写成对历史的时域 Pass → 探针空间滤波 + 时域累积。</li>
+</ul>
+
+<h3 id="s5-2">5.2 耗时分布与优化入口</h3>
+<p>ProfileGPU 的分组树能直接给出第 5–8 步各占多少。对照 07 篇第 8 节和官方性能指南[8]，常见的优化入口是：</p>
+<ul>
+<li><b>Screen Probe Gather 最贵</b> → 降低探针密度或追踪质量（07 篇第 8 节的 CVar），或降低内部分辨率（它是每像素开销，见 10 篇第 5.2 节）。</li>
+<li><b>Scene Lighting 尖峰</b> → 相机快速移动或大量物体变化时 Card 刷新增多；检查每帧更新的 Card 预算。</li>
+<li><b>Reflections 贵</b> → 调高“需要专门反射光线”的粗糙度阈值，让更多表面复用探针结果。</li>
+<li><b>场景数据更新贵</b> → 动态物体太多导致 SDF / 加速结构每帧大量更新（06 篇第 3.3 节、08 篇第 2.3 节）。</li>
+</ul>
+<div class="box warn"><div class="t">异步计算会打乱计时</div>
+<p>Lumen 的部分工作可以放在异步计算队列上，和其他 Pass 并行。并行时单个 Pass 的计时会互相干扰。<b>单独测 Lumen 时先关掉异步计算</b>（07 篇第 12 节提到的 <code>r.Lumen.AsyncCompute 0</code>），测完再打开看整体帧时间。</p></div>
+
+<h2 id="s6" data-toc="6. 实例二：UE 移动管线">6. 实例二：UE 移动管线的一帧 <span class="badge b-mobile">移动端</span><span class="sec-lv cap">抓帧</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>实例二：同一个工程切到移动管线，看移动端一帧的结构，重点是 6.1 讲的 render pass 边界——带宽成本藏在哪里。<span class="skip">需要动手时再回来。</span></p>
+<p>练习对象：同一个模板工程，切换到移动预览或打包到 Android（Vulkan），使用静态光照烘焙。UE 的移动渲染器默认是<b>前向着色</b>，也可以开启移动延迟着色 （UE 5.9：<code>r.Mobile.ShadingPath</code> 默认 0 前向，1 延迟，延迟需开启 Mobile HDR）。Pass 顺序以 <code>MobileShadingRenderer.cpp</code> 为准[7]。</p>
+
+<div class="tw"><table>
+<tr><th style="width:5%">#</th><th style="width:24%">阶段</th><th>GI 相关的内容</th><th>识别方法</th></tr>
+<tr><td>1</td><td>阴影深度（CSM）</td><td>主光源的级联阴影</td><td>从光源视角的只写深度的 Draw</td></tr>
+<tr><td>2</td><td>深度预 Pass（可选）</td><td>只有开启了需要深度的效果（如移动端 AO、某些屏幕空间效果）时才会出现</td><td>只写深度的全场景 Draw</td></tr>
+<tr><td>3</td><td>移动端 AO（可选）</td><td>读深度，输出单通道 AO，后面跟模糊 / 上采样</td><td>全屏 Pass，R8 输出（03 篇第 9 节）</td></tr>
+<tr><td>4</td><td><b>MobileBasePass</b></td><td><b>几乎所有 GI 都在这里</b>：着色器里采样 Lightmap、Volumetric Lightmap 或间接光照缓存、反射捕获 cubemap、天光，再乘上 AO</td><td>展开一个 Draw 的像素着色器绑定：2D Lightmap 图集 + cubemap 数组 + VLM 的 3D 纹理（或 uniform 里的 SH 系数）</td></tr>
+<tr><td>5</td><td>半透明</td><td>半透明物体用 VLM 或探针做间接光</td><td>同一 render pass 内的后续 Draw</td></tr>
+<tr><td>6</td><td>后处理</td><td>色调映射，可能有 TAA / 平台超分</td><td>全屏 Pass</td></tr>
+</table></div>
+
+<p>和桌面对比最明显的一点：<b>移动管线里几乎看不到独立的 GI Pass</b>。烘焙方案（10 篇配方 A）的 GI 全部藏在 Base Pass 着色器的几次采样里，所以要<b>点进 Base Pass 的着色器</b>看它绑了哪些纹理，而不是在事件树里找 GI 分组。</p>
+
+<h3 id="s6-1">6.1 Render Pass 边界：带宽成本藏在哪里</h3>
+<p>在 TBDR 架构上（00 篇第 9 节），一个 render pass 内部的读写可以留在片上 tile 内存里；<b>只有 render pass 的开始和结束才会和外部显存交换数据</b>。所以在 Vulkan 抓帧里，最值得看的是每个 <code>vkCmdBeginRenderPass</code> 的 <b>loadOp / storeOp</b>：</p>
+<div class="tw"><table>
+<tr><th style="width:24%">现象</th><th>含义</th><th>常见原因</th></tr>
+<tr><td>深度附件 storeOp = <code>STORE</code></td><td>深度被写回外部显存（全分辨率 × 4 字节）</td><td>后面有 Pass 要读深度：移动端 AO、SSR、软粒子、某些后处理</td></tr>
+<tr><td>颜色附件 loadOp = <code>LOAD</code></td><td>开始时要从外部显存读回上一次的内容</td><td>同一张 RT 被拆成了多个 render pass（中间插了一个 compute 或采样它的 Pass）</td></tr>
+<tr><td>一帧里 render pass 数量多</td><td>每拆一次就多一轮读写</td><td>每个需要“读邻居像素”的 GI 效果都会迫使前面的结果落地</td></tr>
+<tr><td>MSAA 附件 storeOp = <code>DONT_CARE</code> + resolve</td><td>理想情况：多采样数据只在片上，只写出 resolve 结果</td><td>—（这是正确的）</td></tr>
+</table></div>
+<p>这解释了 10 篇反复强调的一点：<b>在移动端，给烘焙管线加一个屏幕空间 GI 效果，真正的成本常常不是那个 Pass 本身，而是它迫使深度和颜色“落地”所付出的带宽</b>。Arm Frame Advisor、Snapdragon Profiler 等工具可以直接列出每个 render pass 的读写量 <span class="conf">（各工具的具体视图名需核对）</span>。</p>
+
+<figure>
+<svg viewBox="0 0 760 280" width="760" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="12">
+  <rect width="760" height="280" fill="#fafbfc"/>
+  <defs>
+    <marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#b42318"/></marker>
+    <marker id="b" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#16774a"/></marker>
+  </defs>
+  <text x="380" y="20" text-anchor="middle" font-weight="700" fill="#1f2329">TBDR：一个 render pass 内部的读写都留在片上 tile 内存，只有 pass 的开始和结束才和外部显存交换数据</text>
+  <rect x="40" y="36" width="680" height="34" fill="#e4e7ec" stroke="#9aa3b2"/>
+  <text x="380" y="58" text-anchor="middle" fill="#1f2329">外部显存（系统内存 / 显存，带宽贵）</text>
+  <rect x="40" y="230" width="680" height="34" fill="#e4e7ec" stroke="#9aa3b2"/>
+  <text x="380" y="252" text-anchor="middle" fill="#1f2329">外部显存</text>
+  <rect x="60" y="110" width="180" height="80" rx="8" fill="#dbe7ff" stroke="#2448b8"/>
+  <text x="150" y="132" text-anchor="middle" font-weight="700">Render Pass 1</text>
+  <text x="150" y="150" text-anchor="middle" font-size="11">片上 tile 内存</text>
+  <text x="150" y="168" text-anchor="middle" font-size="11">深度 + 颜色</text>
+  <rect x="290" y="110" width="180" height="80" rx="8" fill="#dbe7ff" stroke="#2448b8"/>
+  <text x="380" y="132" text-anchor="middle" font-weight="700">Render Pass 2（读深度）</text>
+  <text x="380" y="150" text-anchor="middle" font-size="11">片上 tile 内存</text>
+  <text x="380" y="168" text-anchor="middle" font-size="11">AO / SSR / 软粒子</text>
+  <rect x="520" y="110" width="180" height="80" rx="8" fill="#dbe7ff" stroke="#2448b8"/>
+  <text x="610" y="132" text-anchor="middle" font-weight="700">Render Pass 3</text>
+  <text x="610" y="150" text-anchor="middle" font-size="11">片上 tile 内存</text>
+  <text x="610" y="168" text-anchor="middle" font-size="11">后处理</text>
+  <path d="M110 180 L190 180" stroke="#16774a" stroke-width="2" marker-end="url(#b)"/>
+  <path d="M340 180 L420 180" stroke="#16774a" stroke-width="2" marker-end="url(#b)"/>
+  <path d="M570 180 L650 180" stroke="#16774a" stroke-width="2" marker-end="url(#b)"/>
+  <text x="150" y="196" text-anchor="middle" fill="#16774a" font-size="10.5">免费</text>
+  <text x="380" y="196" text-anchor="middle" fill="#16774a" font-size="10.5">免费</text>
+  <text x="610" y="196" text-anchor="middle" fill="#16774a" font-size="10.5">免费</text>
+  <path d="M150 110 L150 74" stroke="#b42318" stroke-width="2" marker-end="url(#a)"/>
+  <text x="160" y="90" fill="#b42318" font-size="10.5">storeOp = STORE（深度写回）</text>
+  <path d="M330 74 L330 110" stroke="#b42318" stroke-width="2" marker-end="url(#a)"/>
+  <text x="340" y="90" fill="#b42318" font-size="10.5">loadOp = LOAD（读回深度）</text>
+  <path d="M430 110 L430 74" stroke="#b42318" stroke-width="2" marker-end="url(#a)"/>
+  <text x="440" y="104" fill="#b42318" font-size="10.5">storeOp = STORE</text>
+  <path d="M590 74 L590 110" stroke="#b42318" stroke-width="2" marker-end="url(#a)"/>
+  <text x="600" y="90" fill="#b42318" font-size="10.5">loadOp = LOAD</text>
+  <path d="M610 190 L610 228" stroke="#16774a" stroke-width="2" marker-end="url(#b)"/>
+  <text x="600" y="216" text-anchor="end" fill="#16774a" font-size="10.5">storeOp = DONT_CARE：pass 结束时直接丢掉，不写回</text>
+</svg>
+<figcaption>抓帧工具里每个 render pass 的 <code>loadOp</code> / <code>storeOp</code>，对应的正是这张图里红色箭头的有无：<b>storeOp = STORE</b> 让 pass 结束时把附件写回外部显存，<b>loadOp = LOAD</b> 让下一个 pass 开始时再读回来——每多一对红色箭头，就多一轮全分辨率的带宽。绿色箭头是 pass 内部的读写，留在 tile 内存里，几乎不花带宽。<b>storeOp = DONT_CARE</b> 表示内容在 pass 结束后不再需要，硬件可以不写回。</figcaption>
+</figure>
+
+<div class="box mobile"><div class="t">移动端抓帧的两个坑</div>
+<ul>
+<li><b>预览不等于真机</b>：编辑器里的移动预览跑的是 PC 的 GPU 和驱动，TBDR 的行为、render pass 合并、带宽都看不到。带宽结论必须在真机上测。</li>
+<li><b>同一个包，不同机型路径不同</b>：Device Profile 可能让低端机走 GLES、关掉 AO、换掉反射方案（10 篇第 6 节）。抓帧前先确认这台机器实际生效的 CVar（控制台里直接查询 CVar 值）。</li>
+</ul></div>
+
+<h2 id="s7" data-toc="7. 实例三：开源光追样例">7. 实例三：开源的移动端光追样例 <span class="badge b-mobile">移动端</span><span class="sec-lv cap">抓帧</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>实例三：拿开源的 Vulkan Ray Query 样例（Khronos、Sascha Willems 等）练习，看到一个真实的光追调用长什么样（7.1），再把识别结果对到 10 篇的配方上（7.2）。<span class="skip">需要动手时再回来。</span></p>
+<p>移动端真正用到硬件光追的，大多是 Vulkan 的 <b>Ray Query</b>（08 篇第 3.3 节）。练习时最适合的对象是<b>开源的 Vulkan 样例</b>：代码完全公开，抓帧看到的每一个调用都能在源码里找到对应。</p>
+<div class="tw"><table>
+<tr><th style="width:28%">样例</th><th>内容</th><th>为什么适合练习</th></tr>
+<tr><td><b>Khronos Vulkan-Samples</b>[9]<br><code>samples/extensions/ray_queries</code></td><td>在光栅化的着色器里用 Ray Query 做阴影 （仓库核对：“Basic ray queries”样例，Sponza 场景，在片元着色器里用 Ray Query 算阴影）</td><td>官方样例，支持 Android 构建；结构最接近“光栅化管线 + 局部光线”的 10 篇配方 C</td></tr>
+<tr><td><b>Sascha Willems Vulkan</b>[10]<br>光追相关样例</td><td>包括 Ray Query 和完整 RT Pipeline 的多个样例 （如 raytracingbasic、raytracingshadows、raytracingreflections、rayquery、raytracingpositionfetch 等）</td><td>可以对比 <code>vkCmdTraceRays</code> 与 Ray Query 在抓帧里的区别</td></tr>
+<tr><td><b>RTXGI-DDGI</b>[11]<br>测试工程</td><td>完整的 DDGI 实现（桌面）</td><td>05 篇的探针 Dispatch 形状、图集布局都能在这里亲眼看到</td></tr>
+</table></div>
+
+<h3 id="s7-1">7.1 在一个 Ray Query 样例里找光追</h3>
+<p>以“光栅化 + Ray Query 阴影”这类样例为例，抓一帧之后按 08 篇第 8 节的问题清单逐条看：</p>
+<ol>
+<li><b>有没有加速结构构建？</b>在资源列表里找 AccelerationStructure 类型的资源，再找 <code>vkCmdBuildAccelerationStructuresKHR</code>。静态场景通常只在加载时构建一次，所以<b>抓到的那一帧里可能根本没有构建调用</b>，只有资源存在。要看构建，需要抓加载后的第一帧，或者在样例里让物体动起来。</li>
+<li><b>光线从哪里发出？</b>事件列表里没有 <code>vkCmdTraceRays</code>。展开 Base Pass 的片元着色器（或某个 compute），在 SPIR-V / 源码里找 <code>rayQueryInitializeEXT</code>、<code>rayQueryProceedEXT</code>——这就是 Ray Query 内联光线。</li>
+<li><b>每像素几条光线、方向怎么定？</b>读着色器：阴影光线通常是每像素一条、朝向光源，几乎完全相干（08 篇第 4 节）；如果方向来自随机数并且后面跟着降噪 Pass，那就是 AO 或 GI 光线。</li>
+<li><b>后面有没有降噪？</b>一条硬阴影光线不需要降噪；软阴影 / AO 光线数少，就一定有时域 / 空域滤波（09 篇）。</li>
+<li><b>加速结构多大？</b>在资源详情里看 BLAS / TLAS 的大小，对应 08 篇第 2.4 节的内存账。</li>
+</ol>
+<div class="adv"><span class="adv-label">进阶</span>
+<p>Ray Query 在着色器里的典型样子（GLSL，示意，和具体样例的写法不一定一致）：</p>
+<pre><code class="glsl">// 片元着色器里的一条阴影光线（Ray Query 内联）
+rayQueryEXT rq;
+rayQueryInitializeEXT(rq, topLevelAS,
+    gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, // 阴影只需知道“有没有挡住”
+    0xFF, worldPos + N * 0.01, 0.0, lightDir, maxDist);
+while (rayQueryProceedEXT(rq)) { }                           // 不透明几何：循环体为空
+bool inShadow = rayQueryGetIntersectionTypeEXT(rq, true)
+                != gl_RayQueryCommittedIntersectionNoneEXT;</code></pre>
+<p>在 RenderDoc 的着色器查看器里，同样的逻辑会以 SPIR-V 的 <code>OpRayQueryInitializeKHR</code>、<code>OpRayQueryProceedKHR</code> 等指令出现。看到它们，就能确定这个 Pass 用了硬件光追。</p>
+</div>
+
+<h3 id="s7-2">7.2 把识别结果对到配方上</h3>
+<p>识别完一个项目（无论是样例还是任何公开的 demo），最后一步是把它的数据流图对到 10 篇的配方和八格分工图上：</p>
+<ul>
+<li>漫反射 GI 的低频部分是谁负责的？是 Base Pass 里的 Lightmap 采样（配方 A）、探针图集（配方 B），还是屏幕探针（配方 D）？</li>
+<li>光追光线用在哪一格？阴影、AO、反射还是探针更新（配方 C 的哪一种）？</li>
+<li>回退链有几级？最后一级兜底的是什么？</li>
+<li>有没有违反 10 篇第 2.3 节的叠加规则（例如 AO 乘了两次）？</li>
+</ul>
+<p>能回答这四个问题，就说明真的“读懂”了这个项目的 GI。</p>
+
+<h2 id="s8" data-toc="8. 性能分析">8. 性能分析：定位最贵的那一块 <span class="badge lv2">进阶</span><span class="sec-lv demo">演示</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>定位最贵的那一块，四步走：确认是 GPU 瓶颈（8.1）→ 找最贵的 Pass 且只信“真”计时（8.2，RenderDoc 的回放计时不可信）→ 算力还是带宽瓶颈（8.3）→ 用实验确认成本模型（8.4）。</p>
+<p>数据流图回答了“有什么”，这一节回答“<b>贵在哪、为什么贵</b>”。顺序是：先确认瓶颈在 GPU，再找最贵的 Pass，再判断它是算力瓶颈还是带宽瓶颈，最后用实验确认它的成本模型。</p>
+
+<h3 id="s8-1">8.1 第一步：确认是 GPU 瓶颈</h3>
+<p>用 <code>stat unit</code> 看 Game、Draw（渲染线程）、GPU 三项时间。只有 GPU 时间最接近帧时间时，优化 GI 才会提高帧率；如果瓶颈在渲染线程（Draw Call 太多）或游戏线程，GI 再省也没用。</p>
+
+<h3 id="s8-2">8.2 第二步：找最贵的 Pass，并且只信“真”计时</h3>
+<div class="tw"><table>
+<tr><th style="width:24%">计时来源</th><th>可信度</th><th>说明</th></tr>
+<tr><td>ProfileGPU / stat GPU</td><td class="c y">较可信</td><td>在真实运行中用 GPU 时间戳查询测得；分组按引擎模块，适合排序</td></tr>
+<tr><td>厂商 profiler 的时间线</td><td class="c y">较可信</td><td>能看到 GPU 在各个 render pass 上的实际占用，还能看到并行和空闲</td></tr>
+<tr><td>RenderDoc 回放计时</td><td class="c n">不可信</td><td>回放时没有和游戏同步的负载、缓存状态和频率，只适合“同一抓帧里相对比较”</td></tr>
+</table></div>
+<p>在 TBDR 的移动 GPU 上还有一个特殊情况：顶点处理和片元处理是<b>分阶段、跨 render pass 流水执行</b>的，单个 Draw 的时间戳意义不大。移动端更可靠的粒度是 <b>render pass</b> 或 <b>compute dispatch 组</b>。</p>
+
+<h3 id="s8-3">8.3 第三步：算力瓶颈还是带宽瓶颈</h3>
+<p>厂商 profiler 的硬件计数器能直接回答这个问题。不同 GPU 的计数器名字不一样，但思路相同：</p>
+<div class="tw"><table>
+<tr><th style="width:24%">看什么</th><th>如果它很高</th><th>GI 里常见的原因</th><th>方向</th></tr>
+<tr><td><b>外部内存读写带宽</b></td><td>带宽瓶颈</td><td>全分辨率的历史缓冲、多轮 À-Trous、深度 / GBuffer 落地、3D 纹理随机访问</td><td>降分辨率、压缩格式（R11G11B10F 代替 RGBA16F）、减少滤波轮数、合并 Pass</td></tr>
+<tr><td><b>着色器算术单元利用率</b></td><td>算力瓶颈</td><td>步进循环次数多（SSR、SDF 追踪）、每像素光线多</td><td>减少步数 / 光线、提前退出、降分辨率</td></tr>
+<tr><td><b>纹理单元利用率 / 缓存命中率</b></td><td>纹理瓶颈</td><td>探针图集、SDF、体素的分散采样</td><td>降低采样次数、提高访问的局部性</td></tr>
+<tr><td><b>光追单元负载</b>（支持的 GPU）</td><td>求交瓶颈</td><td>光线发散、BVH 质量差、alpha 测试几何多</td><td>光线排序 / 分组、减少 any-hit、简化光追用的几何（08 篇第 4 节）</td></tr>
+</table></div>
+<p class="small">计数器的具体名称和含义以各厂商文档为准[4][5][12]。功耗相关的结论（10 篇第 5.4 节）还要结合温度和频率曲线一起看。</p>
+
+<h3 id="s8-4">8.4 第四步：用实验确认成本模型</h3>
+<p>计数器给的是“现象”，实验给的是“因果”。两个最有用的实验：</p>
+<ul>
+<li><b>分辨率缩放实验</b>：用 <code>r.ScreenPercentage</code>（或该 Pass 自己的降采样 CVar）在几个分辨率下测同一个 Pass 的耗时，拟合出 10 篇第 5.2 节的“固定部分 + 每像素部分”。如果降分辨率几乎不省时间，说明钱花在固定部分（探针更新、加速结构、SDF 更新），降分辨率是白费画质。</li>
+<li><b>开关实验</b>：逐个关闭组件（例如 SSR、AO、某一级降噪），每次同时记录<b>耗时变化</b>和<b>画面变化</b>（和参考图的差异，10 篇第 7 节）。性价比最低的组件——省时多、画面变化小——就是第一个优化目标。</li>
+</ul>
+
+<div class="demo"><div class="demo-title">演示：分辨率缩放实验——拟合一个 Pass 的成本模型</div>
+<div class="demo-desc">在几个屏幕百分比下测同一个 Pass 的 GPU 耗时，填到表里。演示用最小二乘拟合出“固定 ms + 每百万像素 ms × 像素数”，并判断它主要是哪种成本。<b>默认数据是虚构的示意值</b>，换成你测到的数据再看结论。</div>
+<canvas id="fit" width="720" height="240"></canvas>
+<div class="ctrl">
+<label>预设 <select id="fit-p"><option value="pix" selected>示例：屏幕追踪类 Pass</option><option value="fix">示例：探针更新类 Pass</option><option value="mix">示例：混合型 Pass</option></select></label>
+<label>输出分辨率 <select id="fit-res"><option value="1920x1080" selected>1920×1080</option><option value="2400x1080">2400×1080</option><option value="2560x1440">2560×1440</option></select></label>
+<label>预测：屏幕百分比 <input type="range" id="fit-q" min="25" max="100" value="50" step="5"> <span id="fit-q-v"></span></label>
+<button id="fit-reset">恢复默认值</button>
+</div>
+<div class="tw" id="fit-tbl"></div>
+<div class="readout" id="fit-out"></div></div>
+<p class="small">屏幕百分比是每个方向的比例，像素数 = 输出像素数 × 百分比²。测量时保持相机和场景完全不变，每个点取多帧平均；移动端还要注意降频会让后测的点偏慢（先预热到稳态再测）。</p>
+
+<h2 id="s9" data-toc="9. 排查清单">9. 常见问题排查清单 <span class="badge lv1">入门</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>按现象找问题：漏光、黑斑、闪烁、拖影、接缝……每种现象最可能出在哪一级、抓帧里看什么、UE 里怎么快速检查。<b>可以直接当排查手册用。</b></p>
+<p>看到画面问题时，先按现象找到“最可能出问题的那一级”，再在抓帧里看那一级的输入和输出，确认问题是<b>在这一级产生的</b>还是<b>从上游带下来的</b>。</p>
+<div class="tw"><table>
+<tr><th style="width:14%">现象</th><th style="width:28%">最可能的来源</th><th>在抓帧里看什么</th><th>UE 里的快速检查 <span class="conf">（已对照 UE 5.9 文档与 CVar 参考部分核对）</span></th></tr>
+<tr><td><b>漏光</b>（墙后的光透过来）</td><td>探针插值没挡住（05）；SDF 太粗、薄墙丢失（06）；Lightmap 分辨率不足或 UV 接缝（02）</td><td>漏光处附近的探针值和距离图；该位置的 SDF 切片里墙是否连续</td><td>Lumen Scene / Mesh Distance Fields 可视化；Lightmap Density 视图</td></tr>
+<tr><td><b>黑斑 / 过暗</b></td><td>探针卡在几何内部（05 §4）；AO 叠加了两次（10 §2.3）；Surface Cache 缺失（07）</td><td>探针状态纹理；光照合成 Pass 里 AO 被乘了几次</td><td>Visualize &gt; Ambient Occlusion；Lumen Surface Cache 视图</td></tr>
+<tr><td><b>闪烁 / 噪点</b></td><td>每像素光线太少且时域累积不足；历史被频繁拒绝（09）</td><td>追踪输出的原始噪声；历史长度纹理是否大面积发暗</td><td>逐级关闭时域 / 空域滤波对比（09 §9.3）</td></tr>
+<tr><td><b>拖影 / 鬼影</b></td><td>时域累积太强、截断太松；运动向量缺失（09）</td><td>动态物体的运动向量是否写入；历史纹理里的残影</td><td>运动向量可视化；<code>r.TSR.Visualize</code></td></tr>
+<tr><td><b>光照滞后</b>（开灯后慢慢变亮）</td><td>探针 / Surface Cache 的滞后混合与分帧更新（05、07）</td><td>连续几帧的探针图集变化速度</td><td>调整滞后系数 / 更新预算后对比</td></tr>
+<tr><td><b>反射断裂、边缘消失</b></td><td>屏幕空间反射在屏幕外失败，回退级接不上（04、10 §2.2）</td><td>SSR 输出的置信度通道；回退的反射捕获 / 探针是否覆盖这里</td><td>关闭 SSR 看回退级单独的样子</td></tr>
+<tr><td><b>亮度跳变</b>（走过某处突然变亮 / 暗）</td><td>回退链的硬切换、距离分段的断层（10 §2.2）</td><td>切换距离附近两级的结果分别是多少</td><td>逐级关闭，比较两级的能量是否一致</td></tr>
+<tr><td><b>动态物体不对</b>（角色没有 GI、太亮）</td><td>动态物体不在烘焙里，也没进探针或 SDF / 加速结构</td><td>该物体是否出现在加速结构 / SDF / Surface Cache 中</td><td>检查物体的 Mobility 和“影响 GI / 距离场”的设置</td></tr>
+</table></div>
+
+<h2 id="s10" data-toc="10. 小结">10. 小结：一页纸的读帧流程</h2>
+<p class="lead"><span class="lab">这节在干嘛</span>一页纸的读帧流程（准备 → 立骨架 → 找缓存 → 画数据流 → 定性 → 对配方 → 测成本 → 排问题），以及全系列 00–11 的回顾。</p>
+<ol>
+<li><b>准备</b>：Development / Test 包，打开事件名；结构和性能分开测。</li>
+<li><b>立骨架</b>：找 GBuffer（或 Base Pass）、阴影、光照合成、后处理四个锚点。</li>
+<li><b>找缓存</b>：挑出跨帧存在、读者多的资源，按格式和尺寸判断它是什么（第 4 节速查表）。</li>
+<li><b>画数据流</b>：从光照合成倒着追，记下每个资源的写入者和读取者。</li>
+<li><b>定性</b>：每个 GI Pass 过一遍四问；答不上的去看着色器。</li>
+<li><b>对配方</b>：把数据流图对到 10 篇的配方 A–D 和八格分工图上，检查回退链和叠加规则。</li>
+<li><b>测成本</b>：stat unit → ProfileGPU / 厂商 profiler → 计数器 → 分辨率缩放与开关实验。</li>
+<li><b>排问题</b>：按第 9 节从现象定位到那一级，确认是这一级产生的还是上游带来的。</li>
+</ol>
+
+<div class="box key"><div class="t">全系列回顾</div>
+<p>00–01 篇建立了概念和数学；02–09 篇逐个讲了组件，每篇都用同样的四问拆解，并在最后一节告诉你它在抓帧里长什么样；10 篇讲怎么把组件组合成一套能上线的管线；本篇反过来，从一份抓帧出发把管线拆回组件。<b>能正着拼、反着拆</b>，就具备了分析和设计任何一套 GI 方案的基本功。</p></div>
+
+<h2 id="refs">参考源</h2>
+<ol class="refs">
+<li><span class="src doc">官方文档</span>[1] Baldur Karlsson, <i>RenderDoc Documentation</i>（含 Android 抓帧、Resource Inspector、着色器调试）. <a href="https://renderdoc.org/docs/">renderdoc.org/docs</a>；<span class="src code">开源代码</span> <a href="https://github.com/baldurk/renderdoc">baldurk/renderdoc</a></li>
+<li><span class="src doc">官方文档</span>[2] Epic Games, <i>Unreal Insights</i>、<i>Stat Commands</i>、<i>GPU Profiling</i>. <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-insights-in-unreal-engine">dev.epicgames.com</a></li>
+<li><span class="src doc">官方文档</span>[3] Epic Games, <i>Using RenderDoc with Unreal Engine</i>. <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/using-renderdoc-with-unreal-engine">dev.epicgames.com</a></li>
+<li><span class="src doc">官方文档</span>[4] Arm, <i>Arm Performance Studio</i>（Streamline、Frame Advisor、Mali Offline Compiler）. <a href="https://developer.arm.com/Tools%20and%20Software/Arm%20Performance%20Studio">developer.arm.com</a></li>
+<li><span class="src doc">官方文档</span>[5] Qualcomm, <i>Snapdragon Profiler</i>. <a href="https://www.qualcomm.com/developer/software/snapdragon-profiler">qualcomm.com</a> <span class="conf">（页面可达，但内容由脚本渲染，未能核对正文）</span></li>
+<li><span class="src doc">官方文档</span>[6] Google, <i>Android GPU Inspector</i>. <a href="https://developer.android.com/agi">developer.android.com/agi</a></li>
+<li><span class="src ue">UE 源码</span>[7] <code>Engine/Source/Runtime/Renderer/Private/DeferredShadingRenderer.cpp</code>（桌面 Pass 顺序）、<code>MobileShadingRenderer.cpp</code>（移动 Pass 顺序）、<code>Lumen/</code> 目录. 需 Epic 账号关联 GitHub 后访问 <a href="https://github.com/EpicGames/UnrealEngine">EpicGames/UnrealEngine</a> （DeferredShadingRenderer.cpp、MobileShadingRenderer.cpp 已在 UE 4.27 核对；Lumen/ 为 UE5 目录）</li>
+<li><span class="src doc">官方文档</span>[8] Epic Games, <i>Lumen Performance Guide</i>. <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine">dev.epicgames.com</a></li>
+<li><span class="src code">开源代码</span>[9] Khronos Group, <i>Vulkan-Samples</i>（扩展样例中含 Ray Query、光追阴影等）. <a href="https://github.com/KhronosGroup/Vulkan-Samples">KhronosGroup/Vulkan-Samples</a></li>
+<li><span class="src code">开源代码</span>[10] Sascha Willems, <i>Vulkan C++ examples and demos</i>（含 Ray Query 与 RT Pipeline 样例）. <a href="https://github.com/SaschaWillems/Vulkan">SaschaWillems/Vulkan</a></li>
+<li><span class="src code">开源代码</span>[11] NVIDIA, <i>RTXGI-DDGI</i>. <a href="https://github.com/NVIDIAGameWorks/RTXGI-DDGI">NVIDIAGameWorks/RTXGI-DDGI</a></li>
+<li><span class="src doc">官方文档</span>[12] Arm, <i>Mali GPU Best Practices Developer Guide</i>（render pass load/store、带宽）. <a href="https://developer.arm.com/documentation/101897/latest/">developer.arm.com</a> <span class="conf">（需核对链接）</span>；Khronos, <i>Vulkan Specification</i>：<code>VK_KHR_ray_query</code>、<code>VK_KHR_acceleration_structure</code>. <a href="https://registry.khronos.org/vulkan/">registry.khronos.org/vulkan</a></li>
+<li><span class="src blog">本系列</span>[13] 02 §8、03 §9、04 §9、05 §9、06 §9、07 §12、08 §8、09 §10（各技术的抓帧特征）；10 §2、§4、§5（回退链、配方、预算）</li>
+</ol>
+
+<div class="pager">
+  <a href="../10-hybrid-pipeline/index.html"><small>上一篇</small>10 混合管线实战</a>
+  <a class="next" href="../系列大纲.html"><small>回到</small>系列大纲</a>
+</div>
+
+</main>
+</div>
+<script>
+/* 演示一：Pass 识别练习（虚构抓帧） */
+(function(){
+  var cv=document.getElementById('pid'); if(!cv) return;
+  var g=giCanvas(cv,260);
+  var selP=document.getElementById('pid-p'), selA=document.getElementById('pid-a'), out=document.getElementById('pid-out');
+  var OPT=['GBuffer / Base Pass','阴影深度','HZB 构建','GTAO','Global SDF 更新','探针光线追踪','探针混合（更新图集）','Lumen Surface Cache 捕获','加速结构构建','SSR 追踪','时域累积','À-Trous 空域滤波','光照合成','TAA / 超分'];
+  function R(n,f,x){return {n:n,f:f,x:!!x};}
+  var P=[
+    {id:'#0102',sh:'420 个 Draw（光栅化）',ins:[R('网格顶点 / 材质贴图','多种')],outs:[R('RT0','RGBA8 1920×1080'),R('RT1','RGB10A2 1920×1080'),R('RT2','RGBA8 1920×1080'),R('深度','D24S8 1920×1080')],a:0,
+     h:'同时写多张全分辨率渲染目标和深度、Draw 数量很大：GBuffer 锚点（第 3.1 节）。'},
+    {id:'#0110',sh:'180 个 Draw，只写深度',ins:[R('网格顶点','—')],outs:[R('阴影图集','D16 2048×2048')],a:1,
+     h:'没有颜色输出、只写一张正方形深度图：从光源视角渲染的阴影贴图。'},
+    {id:'#0140',sh:'7 个 Dispatch，尺寸 960×540 → 480×270 → … → 15×8',ins:[R('深度','D24S8 1920×1080')],outs:[R('深度金字塔','R16F 960×540，7 级 mip')],a:2,
+     h:'一串尺寸逐级减半、每级读上一级的 Dispatch，输出单通道 mip 链：HZB（04 篇第 9 节）。'},
+    {id:'#0155',sh:'Dispatch 覆盖 960×540（半分辨率）',ins:[R('深度金字塔','R16F mip 链'),R('RT1（法线）','RGB10A2 1920×1080'),R('噪声','RG8 64×64')],outs:[R('结果','R8 960×540')],a:3,
+     h:'读深度和法线、有一张小噪声纹理、输出半分辨率单通道：屏幕空间 AO（03 篇第 9 节）。'},
+    {id:'#0162',sh:'Dispatch (64, 512, 4)：每探针光线数 × 每层探针数 × 层数',ins:[R('距离场','R16F 3D 128×128×64'),R('探针辐照度图集','RGB10A2 1024×256',1),R('探针状态','RGBA16F 512×4',1)],outs:[R('光线结果','RGBA16F 64×2048')],a:5,
+     h:'Dispatch 维度是“光线 × 探针 × 层”，输出一行一个探针、一列一条光线；命中点亮度读的是上一帧的探针图集（多次反弹）：探针光线追踪（05 篇第 9 节）。和什么求交？绑的是 3D 单通道纹理，所以是 SDF 而不是硬件光追。'},
+    {id:'#0163',sh:'2048 个线程组，每组 8×8 线程',ins:[R('光线结果','RGBA16F 64×2048'),R('探针辐照度图集','RGB10A2 1024×256',1)],outs:[R('探针辐照度图集','RGB10A2 1024×256（同一资源，部分更新）',1)],a:6,
+     h:'一个线程组正好处理一个 8×8 的探针小块，读光线结果、再读写跨帧存在的图集：探针混合（滞后混合写回图集）。'},
+    {id:'#0170',sh:'Dispatch 覆盖 960×540；shader 内有次数可变的循环',ins:[R('深度金字塔','R16F mip 链'),R('RT1 / RT2（法线、粗糙度）','1920×1080'),R('上一帧场景颜色','R11G11B10F 1920×1080',1)],outs:[R('结果','RGBA16F 960×540（A = 置信度）')],a:9,
+     h:'循环里反复采样 HZB 的不同 mip，命中点亮度取自上一帧场景颜色，Alpha 存置信度：屏幕空间反射追踪（04 篇第 9 节）。'},
+    {id:'#0171',sh:'Dispatch 覆盖 960×540',ins:[R('#0170 结果','RGBA16F 960×540'),R('历史 A','RGBA16F 960×540',1),R('运动向量','RG16F 1920×1080'),R('上一帧深度','R32F 1920×1080',1)],outs:[R('历史 B','RGBA16F 960×540',1)],a:10,
+     h:'读一张“上一帧”纹理、写一张同尺寸同格式的纹理，下一帧两者对调；还读了运动向量和上一帧深度做重投影：时域累积（09 篇第 10 节）。'},
+    {id:'#0172–0174',sh:'3 个 Dispatch，尺寸和 shader 相同，常量只有步长 1 / 2 / 4 不同',ins:[R('历史 B / 上一轮输出','RGBA16F 960×540'),R('深度、法线','1920×1080')],outs:[R('滤波结果','RGBA16F 960×540')],a:11,
+     h:'连续几次同尺寸、同 shader、只有步长不同的 Dispatch：À-Trous 空域滤波（09 篇第 10 节）。'},
+    {id:'#0180',sh:'全屏 Draw',ins:[R('RT0–RT2、深度','GBuffer'),R('阴影图集','D16'),R('AO','R8 960×540'),R('探针辐照度图集','RGB10A2',1),R('反射滤波结果 / Cubemap 数组','RGBA16F')],outs:[R('场景颜色','R11G11B10F 1920×1080')],a:12,
+     h:'读 GBuffer + 阴影 + 所有 GI 结果、写 HDR 场景颜色：光照合成锚点。这里要检查 AO 乘在了哪些分量上（10 篇第 2.3 节）。'},
+    {id:'#0210',sh:'Dispatch 覆盖输出分辨率',ins:[R('场景颜色','R11G11B10F 1920×1080'),R('颜色历史','R11G11B10F 1920×1080',1),R('运动向量','RG16F')],outs:[R('颜色历史（新）','R11G11B10F 1920×1080',1)],a:13,
+     h:'同样是成对的历史纹理，但读的是完整的场景颜色、在光照合成之后、尺寸是输出分辨率：这是 TAA / 超分，不是 GI 降噪（09 篇第 7 节）。'}
+  ];
+  var done=[];
+  function init(){
+    var h='';
+    for(var i=0;i<P.length;i++) h+='<option value="'+i+'">'+P[i].id+'</option>';
+    selP.innerHTML=h; h='<option value="-1">（请选择）</option>';
+    for(var j=0;j<OPT.length;j++) h+='<option value="'+j+'">'+OPT[j]+'</option>';
+    selA.innerHTML=h;
+    done=[]; for(var k=0;k<P.length;k++) done.push(false);
+    selP.value='0'; selA.value='-1';
+  }
+  function cur(){ var i=parseInt(selP.value,10); return (isNaN(i)||i<0||i>=P.length)?0:i; }
+  function score(){var n=0;for(var i=0;i<done.length;i++) if(done[i]) n++; return n;}
+  function box(c,x,y,w,h,r,fill,stroke,dash){
+    c.setLineDash(dash?[4,3]:[]); c.fillStyle=fill; c.strokeStyle=stroke; c.lineWidth=1.2;
+    c.beginPath(); c.moveTo(x+r,y); c.lineTo(x+w-r,y); c.quadraticCurveTo(x+w,y,x+w,y+r); c.lineTo(x+w,y+h-r); c.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+    c.lineTo(x+r,y+h); c.quadraticCurveTo(x,y+h,x,y+h-r); c.lineTo(x,y+r); c.quadraticCurveTo(x,y,x+r,y); c.fill(); c.stroke(); c.setLineDash([]);
+  }
+  function arrow(c,x1,y1,x2,y2){
+    c.strokeStyle='#8a93a6'; c.lineWidth=1; c.beginPath(); c.moveTo(x1,y1); c.lineTo(x2,y2); c.stroke();
+    var a=Math.atan2(y2-y1,x2-x1); c.fillStyle='#8a93a6'; c.beginPath(); c.moveTo(x2,y2);
+    c.lineTo(x2-7*Math.cos(a-0.4),y2-7*Math.sin(a-0.4)); c.lineTo(x2-7*Math.cos(a+0.4),y2-7*Math.sin(a+0.4)); c.fill();
+  }
+  function fit(c,t,maxw){ if(c.measureText(t).width<=maxw) return t; while(t.length>1 && c.measureText(t+'…').width>maxw) t=t.substring(0,t.length-1); return t+'…'; }
+  function col(c,list,x,w,side){
+    var n=list.length, bh=34, gap=8, tot=n*bh+(n-1)*gap, y0=(g.h-18-tot)/2, pts=[];
+    for(var i=0;i<n;i++){
+      var y=y0+i*(bh+gap), r=list[i];
+      box(c,x,y,w,bh,6,r.x?'#fff6e8':'#f2f5fb',r.x?'#e8930c':'#9fb0d6',r.x);
+      c.textAlign='left';
+      c.fillStyle='#1f2329'; c.font='12px sans-serif'; c.fillText(fit(c,r.n,w-12),x+6,y+14);
+      c.fillStyle='#646a73'; c.font='11px sans-serif'; c.fillText(fit(c,r.f,w-12),x+6,y+28);
+      pts.push(side<0?[x+w,y+bh/2]:[x,y+bh/2]);
+    }
+    return pts;
+  }
+  function draw(){
+    var c=g.ctx, W=g.w, H=g.h, ci=cur(), p=P[ci];
+    c.clearRect(0,0,W,H);
+    var cw=Math.max(150,Math.min(210,W*0.28)), iw=Math.max(110,Math.min(220,(W-cw-60)/2));
+    var px=(W-cw)/2, cy=(H-18)/2, py=cy-46;
+    var pin=col(c,p.ins,8,iw,-1), pout=col(c,p.outs,W-iw-8,iw,1);
+    box(c,px,py,cw,92,8,done[ci]?'#e5f6ec':'#eef1ff',done[ci]?'#23985d':'#4c6fe0',false);
+    c.fillStyle='#1f2329'; c.font='bold 14px sans-serif'; c.textAlign='center';
+    c.fillText('Pass '+p.id,px+cw/2,py+22);
+    c.font='11px sans-serif'; c.fillStyle='#646a73';
+    var s=p.sh, lines=[], ln='';
+    for(var i=0;i<s.length;i++){ ln+=s.charAt(i); if(c.measureText(ln).width>cw-16){ lines.push(ln); ln=''; } }
+    if(ln) lines.push(ln);
+    for(var k=0;k<lines.length && k<4;k++) c.fillText(lines[k],px+cw/2,py+42+k*14);
+    for(var a=0;a<pin.length;a++) arrow(c,pin[a][0]+2,pin[a][1],px-3,cy);
+    for(var b=0;b<pout.length;b++) arrow(c,px+cw+3,cy,pout[b][0]-3,pout[b][1]);
+    c.font='11px sans-serif'; c.textAlign='left'; c.fillStyle='#e8930c'; c.fillText('橙色虚线框 = 跨帧保留的资源',8,H-5);
+    c.textAlign='right'; c.fillStyle='#646a73'; c.fillText('左：输入　右：输出',W-8,H-5); c.textAlign='left';
+  }
+  function info(){ out.textContent='已答对 '+score()+' / '+P.length+'。先看输入输出的格式、尺寸、是否跨帧，再看 Dispatch 形状，然后在“它是”里选一个答案。'; }
+  selP.addEventListener('change',function(){ selA.value='-1'; draw(); info(); });
+  document.getElementById('pid-chk').addEventListener('click',function(){
+    var i=cur(), a=parseInt(selA.value,10);
+    if(isNaN(a)||a<0){ out.textContent='请先在“它是”里选择一个答案。'; return; }
+    if(a===P[i].a){ done[i]=true; out.textContent='✓ 正确：'+OPT[a]+'。'+P[i].h+'（已答对 '+score()+' / '+P.length+'）'; }
+    else out.textContent='✗ 不是“'+OPT[a]+'”。再看一眼：它的第一个输出是 '+P[i].outs[0].f+'，形状是“'+P[i].sh+'”。对照第 4 节速查表再试一次。';
+    draw();
+  });
+  document.getElementById('pid-all').addEventListener('click',function(){
+    var h='<table><tr><th>Pass</th><th>答案</th><th>依据</th></tr>';
+    for(var i=0;i<P.length;i++) h+='<tr><td>'+P[i].id+'</td><td>'+OPT[P[i].a]+'</td><td>'+P[i].h+'</td></tr>';
+    out.innerHTML=h+'</table><p class="small">没有出现的选项（Global SDF 更新、Lumen Surface Cache 捕获、加速结构构建）是干扰项：这份抓帧里探针追踪用的距离场是离线生成的静态 SDF，没有每帧更新的 Pass；也没有 AccelerationStructure 资源。</p>';
+  });
+  document.getElementById('pid-reset').addEventListener('click',function(){ init(); draw(); info(); });
+  window.addEventListener('resize',function(){ g=giCanvas(cv,260); draw(); });
+  init(); draw(); info();
+})();
+
+/* 演示二：分辨率缩放实验——拟合固定开销与每像素开销 */
+(function(){
+  var cv=document.getElementById('fit'); if(!cv) return;
+  var g=giCanvas(cv,240);
+  var selP=document.getElementById('fit-p'), selR=document.getElementById('fit-res'), rq=document.getElementById('fit-q');
+  var tbl=document.getElementById('fit-tbl'), out=document.getElementById('fit-out');
+  // 虚构的测量数据：[屏幕百分比, ms]
+  var PRE={pix:[[50,1.05],[67,1.74],[83,2.70],[100,3.80]],fix:[[50,1.25],[67,1.26],[83,1.33],[100,1.36]],mix:[[50,1.66],[67,2.05],[83,2.47],[100,3.08]]};
+  var rows=[];
+  function load(){ var s=PRE[selP.value]||PRE.pix; rows=[]; for(var i=0;i<s.length;i++) rows.push([s[i][0],s[i][1]]); rows.push(['','']); build(); }
+  function mpx(){ var r=String(selR.value).split('x'); return parseInt(r[0],10)*parseInt(r[1],10)/1e6; }
+  function build(){
+    var h='<table><tr><th>#</th><th>屏幕百分比（%）</th><th>像素数（百万）</th><th>测得 GPU 耗时（ms）</th></tr>';
+    for(var i=0;i<rows.length;i++)
+      h+='<tr><td>'+(i+1)+'</td><td><input type="number" min="10" max="200" step="1" style="width:70px" data-i="'+i+'" data-k="0" value="'+rows[i][0]+'"></td>'+
+         '<td id="fit-px-'+i+'"></td><td><input type="number" min="0" step="0.01" style="width:70px" data-i="'+i+'" data-k="1" value="'+rows[i][1]+'"></td></tr>';
+    tbl.innerHTML=h+'</table>'; calc();
+  }
+  function onEdit(e){
+    var t=e.target, i=t.getAttribute&&t.getAttribute('data-i'), k=t.getAttribute&&t.getAttribute('data-k');
+    if(i===null||i===undefined||k===null||k===undefined) return;
+    rows[parseInt(i,10)][parseInt(k,10)]=t.value; calc();
+  }
+  tbl.addEventListener('input',onEdit); tbl.addEventListener('change',onEdit);
+  function calc(){
+    var M=mpx(), pts=[];
+    for(var i=0;i<rows.length;i++){
+      var q=parseFloat(rows[i][0]), y=parseFloat(rows[i][1]), cell=document.getElementById('fit-px-'+i);
+      var ok=!isNaN(q)&&q>0&&!isNaN(y)&&y>=0, x=ok?M*q*q/10000:NaN;
+      if(cell) cell.textContent=ok?x.toFixed(2):'—';
+      if(ok) pts.push([x,y,q]);
+    }
+    var n=pts.length, sx=0, sy=0, sxx=0, sxy=0;
+    for(var j=0;j<n;j++){ sx+=pts[j][0]; sy+=pts[j][1]; sxx+=pts[j][0]*pts[j][0]; sxy+=pts[j][0]*pts[j][1]; }
+    var den=n*sxx-sx*sx, res={pts:pts,M:M,ok:false};
+    if(n>=2 && Math.abs(den)>1e-9){
+      res.b=(n*sxy-sx*sy)/den; res.a=(sy-res.b*sx)/n; res.ok=true;
+      var my=sy/n, st=0, se=0;
+      for(var k=0;k<n;k++){ var d=pts[k][1]-(res.a+res.b*pts[k][0]); se+=d*d; st+=(pts[k][1]-my)*(pts[k][1]-my); }
+      res.r2=st>1e-12?1-se/st:1;
+    }
+    document.getElementById('fit-q-v').textContent=rq.value+'%';
+    render(res); draw(res);
+  }
+  function render(r){
+    if(!r.ok){ out.textContent='至少需要两组屏幕百分比不同的有效数据才能拟合。'; return; }
+    var q=parseFloat(rq.value), xq=r.M*q*q/10000, x1=r.M;
+    var a=r.a, b=r.b, full=a+b*x1, pred=a+b*xq, fs=full>0?Math.min(1,Math.max(0,a)/full):0, s;
+    if(fs>0.7) s='主要是<b>固定开销</b>：降分辨率几乎不省时间，应该从探针数量、更新频率、场景复杂度这些“不随像素变”的参数下手（10 篇第 5.2 节）。';
+    else if(fs<0.3) s='主要是<b>每像素开销</b>：降低这个 Pass 的内部分辨率（再上采样）是最直接的优化。';
+    else s='<b>两部分都不小</b>：降分辨率能省一部分，剩下的固定部分要单独优化。';
+    var warn='';
+    if(a<-0.05) warn+=' 拟合出的固定部分为负，通常是测量噪声或耗时与像素数不成线性（例如缓存命中率随分辨率变化），建议多测几个点。';
+    if(b<0) warn+=' 每像素部分为负：分辨率越高反而越快，数据很可能有误。';
+    if(r.pts.length>2 && r.r2<0.9) warn+=' 拟合优度 R² 偏低，说明耗时和像素数的关系不够线性，结论只作参考。';
+    out.innerHTML='拟合结果：耗时 ≈ <b>'+a.toFixed(2)+' ms</b>（固定）+ <b>'+b.toFixed(2)+' ms / 百万像素</b> × 像素数，R² = '+r.r2.toFixed(3)+'。'+
+      '100% 时约 '+full.toFixed(2)+' ms，其中固定部分占 '+(fs*100).toFixed(0)+'%。'+s+
+      '<br>预测：屏幕百分比 '+q+'%（'+xq.toFixed(2)+' 百万像素）时约 <b>'+pred.toFixed(2)+' ms</b>，比 100% 省 '+(full-pred).toFixed(2)+' ms。'+warn;
+  }
+  function draw(r){
+    var c=g.ctx, W=g.w, H=g.h, L=46, Rm=14, T=14, B=34;
+    c.clearRect(0,0,W,H);
+    var xm=r.M*1.08, ym=0.5;
+    for(var i=0;i<r.pts.length;i++){ if(r.pts[i][0]*1.05>xm) xm=r.pts[i][0]*1.05; if(r.pts[i][1]>ym) ym=r.pts[i][1]; }
+    if(r.ok){ var e=r.a+r.b*xm; if(e>ym) ym=e; if(r.a>ym) ym=r.a; }
+    ym*=1.2;
+    function X(v){return L+v/xm*(W-L-Rm);} function Y(v){return H-B-Math.max(0,Math.min(ym,v))/ym*(H-T-B);}
+    c.strokeStyle='#d0d5dd'; c.lineWidth=1; c.beginPath(); c.moveTo(L,T); c.lineTo(L,H-B); c.lineTo(W-Rm,H-B); c.stroke();
+    c.fillStyle='#646a73'; c.font='11px sans-serif'; c.textAlign='right';
+    for(var k=0;k<=4;k++){ var v=ym*k/4; c.fillStyle='#646a73'; c.fillText(v.toFixed(1),L-6,Y(v)+4); c.strokeStyle='#eef0f3'; c.beginPath(); c.moveTo(L+1,Y(v)); c.lineTo(W-Rm,Y(v)); c.stroke(); }
+    c.textAlign='center';
+    for(var m=0;m<=4;m++){ var u=xm*m/4; c.fillText(u.toFixed(1),X(u),H-B+16); }
+    c.fillText('像素数（百万）',W/2,H-4); c.save(); c.translate(12,H/2); c.rotate(-Math.PI/2); c.fillText('GPU 耗时（ms）',0,0); c.restore();
+    if(r.ok){
+      var a0=Math.max(0,r.a);
+      c.setLineDash([4,3]); c.strokeStyle='#e8930c'; c.beginPath(); c.moveTo(X(0),Y(a0)); c.lineTo(X(xm),Y(a0)); c.stroke(); c.setLineDash([]);
+      c.fillStyle='#e8930c'; c.textAlign='left'; c.fillText('固定部分 '+r.a.toFixed(2)+' ms',L+6,Y(a0)-5);
+      c.strokeStyle='#4c6fe0'; c.lineWidth=2; c.beginPath(); c.moveTo(X(0),Y(r.a)); c.lineTo(X(xm),Y(r.a+r.b*xm)); c.stroke(); c.lineWidth=1;
+      var q=parseFloat(rq.value), xq=r.M*q*q/10000, yq=r.a+r.b*xq;
+      c.fillStyle='#c25bd6'; c.beginPath(); c.moveTo(X(xq),Y(yq)-7); c.lineTo(X(xq)+7,Y(yq)); c.lineTo(X(xq),Y(yq)+7); c.lineTo(X(xq)-7,Y(yq)); c.fill();
+      c.textAlign='left'; c.fillText('预测 '+q+'%',X(xq)+9,Y(yq)+4);
+    }
+    for(var p=0;p<r.pts.length;p++){
+      c.fillStyle='#23985d'; c.beginPath(); c.arc(X(r.pts[p][0]),Y(r.pts[p][1]),4.5,0,Math.PI*2); c.fill();
+      c.fillStyle='#1f2329'; c.textAlign='center'; c.fillText(r.pts[p][2]+'%',X(r.pts[p][0]),Y(r.pts[p][1])-8);
+    }
+    c.textAlign='left';
+  }
+  selP.addEventListener('change',load); selR.addEventListener('change',calc); rq.addEventListener('input',calc);
+  document.getElementById('fit-reset').addEventListener('click',function(){ selP.value='pix'; selR.value='1920x1080'; rq.value='50'; load(); });
+  window.addEventListener('resize',function(){ g=giCanvas(cv,240); calc(); });
+  load();
+})();
+</script>
+</body>
+</html>

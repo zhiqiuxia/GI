@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>08 硬件光追：BVH、Ray Query 与移动 GPU · GI 知识库</title>
+<style>
+/* GI 知识库 · 公共样式（无外部依赖，可离线打开） */
+:root{
+  --bg:#f6f7f9;--card:#fff;--fg:#1f2329;--muted:#646a73;--line:#e3e6eb;
+  --accent:#3370ff;--accent-soft:#eef3ff;--teal:#0f9d9a;--warn:#e8930c;--bad:#e5484d;--good:#23985d;--purple:#7c4ddb;
+  --code-bg:#1d2130;--code-fg:#e4e7ef;--side:268px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.78 -apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+
+/* 顶栏 */
+.topbar{position:sticky;top:0;z-index:30;height:52px;display:flex;align-items:center;gap:14px;padding:0 20px;
+  background:rgba(255,255,255,.93);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.topbar .home{font-weight:700;color:var(--fg);white-space:nowrap}
+.topbar .cur{color:var(--muted);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar .spacer{flex:1}
+.mode-toggle{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13px}
+.mode-toggle button{border:0;background:#fff;padding:5px 12px;cursor:pointer;color:var(--muted)}
+.mode-toggle button.on{background:var(--accent);color:#fff}
+
+/* 布局 */
+.layout{display:grid;grid-template-columns:var(--side) minmax(0,1fr);max-width:1300px;margin:0 auto}
+nav.toc{position:sticky;top:52px;height:calc(100vh - 52px);overflow:auto;padding:24px 10px 40px 18px;font-size:13.5px;border-right:1px solid var(--line)}
+nav.toc .toc-title{font-weight:700;color:var(--fg);margin:0 8px 8px}
+nav.toc a{display:block;color:var(--muted);padding:3px 8px;border-radius:6px;line-height:1.5;margin:1px 0}
+nav.toc a.h3{padding-left:22px;font-size:12.5px}
+nav.toc a.active{color:var(--accent);background:var(--accent-soft)}
+nav.toc a:hover{text-decoration:none;color:var(--fg)}
+main{padding:34px 52px 90px;max-width:960px;min-width:0}
+@media (max-width:960px){.layout{grid-template-columns:1fr}nav.toc{display:none}main{padding:22px 16px 60px}}
+
+/* 标题与正文 */
+h1{font-size:31px;line-height:1.32;margin:0 0 6px}
+.subtitle{color:var(--muted);margin:0 0 18px;font-size:15px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:20px}
+h2{font-size:23px;line-height:1.4;margin:52px 0 12px;padding-top:14px;border-top:1px solid var(--line)}
+h3{font-size:18.5px;margin:30px 0 8px}
+h4{font-size:16px;margin:22px 0 6px}
+.subh{font-size:16px;font-weight:700;margin:22px 0 6px;color:#0f1115}
+p{margin:11px 0}
+ul,ol{padding-left:24px;margin:10px 0}
+li{margin:4px 0}
+strong{color:#0f1115}
+hr{border:0;border-top:1px dashed var(--line);margin:28px 0}
+code{font-family:"JetBrains Mono","Cascadia Code",Consolas,monospace;font-size:.87em;background:#eceff4;padding:1px 5px;border-radius:4px;word-break:break-word}
+pre{background:var(--code-bg);color:var(--code-fg);padding:16px 18px;border-radius:10px;overflow:auto;font-size:13px;line-height:1.62;position:relative;margin:14px 0}
+pre code{background:none;padding:0;color:inherit;font-size:inherit;word-break:normal}
+pre .cm{color:#7f8aa3}pre .kw{color:#c792ea}pre .fn{color:#82aaff}pre .nu{color:#f78c6c}
+pre .copy{position:absolute;top:8px;right:8px;font-size:12px;border:1px solid #3a4157;background:#262b3d;color:#c6cbe0;border-radius:6px;padding:2px 8px;cursor:pointer;opacity:.75}
+pre .copy:hover{opacity:1}
+.codehead{font-size:12.5px;color:var(--muted);margin:16px 0 -8px;font-family:Consolas,monospace}
+
+/* 徽章 */
+.badge{display:inline-block;font-size:12px;padding:0 9px;border-radius:10px;line-height:22px;background:#eceff4;color:#4a5160}
+.lv1{background:#e5f6ec;color:#16774a}.lv2{background:#fff2d9;color:#9a5d00}.lv3{background:#fde7e7;color:#b42318}
+.b-mobile{background:#f1eaff;color:#5b2fb8}
+
+/* 信息框 */
+.box{border-radius:10px;padding:13px 18px;margin:18px 0;border:1px solid var(--line);background:var(--card)}
+.box>.t{font-weight:700;margin-bottom:4px}
+.box p:first-of-type{margin-top:4px}
+.box ul{margin:6px 0}
+.tldr{border-left:4px solid var(--accent);background:#f2f6ff}
+.analogy{border-left:4px solid var(--teal);background:#eefaf9}
+.warn{border-left:4px solid var(--warn);background:#fff8ec}
+.mobile{border-left:4px solid var(--purple);background:#f6f1ff}
+.capture{border-left:4px solid var(--good);background:#eefaf3}
+.key{border-left:4px solid var(--bad);background:#fff4f4}
+
+/* 小白引导层：“先读这个”框 + 每节引导句 */
+.beginner{border-left:4px solid #d9730a;background:#fff9ee}
+.beginner>.t{font-size:17px;margin-bottom:10px}
+.beginner .bsec{margin:12px 0 6px;font-weight:700;font-size:14.5px;color:#9a4d00;letter-spacing:.3px}
+.beginner .bsec:first-of-type{margin-top:2px}
+.beginner .steps{list-style:none;padding:0;margin:6px 0}
+.beginner .steps li{position:relative;padding-left:34px;margin:8px 0;line-height:1.7}
+.beginner .steps li .k{position:absolute;left:0;top:1px;width:24px;height:24px;border-radius:50%;background:#d9730a;color:#fff;font-size:13px;font-weight:700;text-align:center;line-height:24px}
+.beginner .steps li b{color:#0f1115}
+.beginner .remember{margin-top:10px;padding:10px 14px;background:#fff;border:1px dashed #e3b276;border-radius:8px;font-size:15px}
+.beginner .remember b{color:#b45309}
+table.gloss{font-size:13.5px;margin:6px 0 4px}
+table.gloss th{background:#fff3dd}
+table.gloss td:first-child{white-space:nowrap;font-weight:600}
+table.gloss td:last-child{color:var(--muted);font-size:12.5px;white-space:nowrap}
+.beginner .howto{font-size:14px;line-height:1.75}
+.beginner .howto .must{color:#b42318;font-weight:700}
+.beginner .howto .skip{color:var(--muted)}
+.lead{position:relative;margin:0 0 14px;padding:6px 0 6px 14px;color:var(--muted);font-size:14.5px;line-height:1.7;border-left:3px solid #d0d5dd}
+.lead b{color:#3b414d}
+.lead .lab{display:inline-block;font-size:11.5px;font-weight:700;color:#fff;background:#8a919e;border-radius:4px;padding:0 6px;line-height:18px;vertical-align:2px;margin-right:6px;letter-spacing:.5px}
+
+/* 公式拆解块：紧跟在 .eq 之后，五段式 */
+.fx{margin:10px 0 18px;padding:14px 18px 12px;border:1px solid #d9d0f0;border-left:4px solid var(--purple);border-radius:10px;background:#faf8fe;font-size:15px}
+.fx>.t{font-size:15px;font-weight:700;color:var(--purple);margin-bottom:8px;letter-spacing:.3px}
+.fx .q{margin:0 0 10px;color:#3b414d}
+.fx .q b{color:var(--fg)}
+.fx .fs{margin:12px 0 5px;font-weight:700;font-size:13.5px;color:#5b3aa6;letter-spacing:.3px}
+.fx .fs .n{display:inline-block;min-width:20px;height:20px;line-height:20px;text-align:center;border-radius:50%;background:var(--purple);color:#fff;font-size:12px;margin-right:6px;vertical-align:1px}
+.fx table.sym{font-size:13.5px;margin:4px 0 2px;width:100%}
+.fx table.qa3{font-size:13.5px;margin:4px 0 2px;width:100%;table-layout:fixed}
+.fx table.qa3 th{white-space:normal}
+.fx table.qa3 td{white-space:normal;word-break:normal;overflow-wrap:anywhere}
+.fx table.qa3 col.c1{width:20%}
+.fx table.qa3 col.c2{width:44%}
+.fx table.qa3 col.c3{width:36%}
+.fx table.sym th{background:#efe9f9;text-align:left}
+.fx table.sym td:first-child{white-space:nowrap;font-weight:600;font-family:Cambria,"Times New Roman",serif;font-size:14.5px}
+.fx table.sym td:nth-child(2){color:var(--muted);white-space:nowrap}
+.fx .deriv{margin:6px 0;padding:9px 12px;background:#fff;border:1px dashed #cfc3ea;border-radius:8px;line-height:1.85;font-size:14.5px}
+.fx .deriv .st{display:block;margin:3px 0}
+.fx .deriv .st .ar{color:var(--purple);font-weight:700;margin:0 8px}
+.fx .deriv .why{display:block;color:var(--muted);font-size:13px;margin:2px 0 6px 22px}
+.fx .calc{margin:6px 0;padding:9px 12px;background:#fff;border:1px dashed #cfc3ea;border-radius:8px;line-height:1.85;font-size:14.5px}
+.fx .calc .res{color:#b45309;font-weight:700}
+.fx .qa{margin:6px 0 0}
+.fx .qa p{margin:6px 0;font-size:14px;line-height:1.75}
+.fx .qa p b{color:#5b3aa6}
+.fx .hint{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.fx sub,.fx sup{font-size:.72em}
+
+/* 进阶内容：入门模式下隐藏 */
+.adv{position:relative}
+.adv-label{display:inline-block;font-size:12px;color:#b42318;background:#fde7e7;border-radius:4px;padding:0 6px;margin-bottom:4px}
+body.simple .adv{display:none}
+.simple-hint{display:none;font-size:13px;color:var(--muted);background:#fff;border:1px dashed var(--line);border-radius:8px;padding:6px 12px;margin:10px 0}
+body.simple .simple-hint{display:block}
+
+/* 表格 */
+.tw{overflow-x:auto;margin:14px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;background:var(--card)}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top;line-height:1.6}
+th{background:#f1f3f6;font-weight:600;white-space:nowrap}
+td.c,th.c{text-align:center}
+.y{color:var(--good);font-weight:700}.n{color:var(--bad);font-weight:700}.m{color:var(--warn);font-weight:700}
+
+/* 图与公式 */
+figure{margin:20px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;text-align:center}
+figure svg{max-width:100%;height:auto}
+figcaption{color:var(--muted);font-size:13.5px;margin-top:8px;text-align:center}
+.eq{overflow-x:auto;text-align:center;padding:12px 8px;margin:14px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:1.12em}
+math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math",serif}
+.eq-legend{font-size:14px;margin-top:6px}
+.eq-legend span{display:inline-block;margin:2px 10px}
+
+/* 交互演示 */
+.demo{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:22px 0}
+.demo .demo-title{font-weight:700;margin-bottom:4px}
+.demo .demo-desc{color:var(--muted);font-size:14px;margin-bottom:10px}
+.demo canvas{width:100%;display:block;border-radius:8px;background:#0f1320}
+.demo .ctrl{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;margin-top:12px;font-size:14px}
+.demo .ctrl label{display:flex;align-items:center;gap:8px}
+.demo .ctrl input[type=range]{width:150px}
+.demo .ctrl button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 12px;cursor:pointer}
+.demo .ctrl button:hover{border-color:var(--accent);color:var(--accent)}
+.demo .readout{font-family:Consolas,monospace;font-size:13px;color:var(--fg);background:#f3f5f8;border-radius:6px;padding:6px 10px;margin-top:10px;white-space:pre-wrap}
+
+/* 参考源 */
+.refs{list-style:none;padding-left:0}
+.refs li{margin:8px 0;padding-left:0;line-height:1.6}
+.src{display:inline-block;font-size:11.5px;padding:0 6px;border-radius:4px;margin-right:6px;line-height:19px;vertical-align:1px}
+.src.doc{background:#e6efff;color:#2448b8}.src.paper{background:#f1e6ff;color:#6b21a8}.src.code{background:#e3f6eb;color:#12693b}
+.src.ue{background:#fff0dd;color:#924700}.src.blog{background:#eceff4;color:#4d5562}.src.book{background:#e0f4f4;color:#0b6b69}
+.conf{font-size:12px;color:var(--muted)}
+.cite{font-size:12px;vertical-align:super;margin-left:1px}
+
+/* 分页 */
+.pager{display:flex;justify-content:space-between;gap:16px;margin-top:60px}
+.pager a{flex:1;border:1px solid var(--line);border-radius:10px;padding:12px 16px;background:var(--card);color:var(--fg)}
+.pager a:hover{border-color:var(--accent);text-decoration:none}
+.pager a small{display:block;color:var(--muted)}
+.pager a.next{text-align:right}
+.pager a.todo{opacity:.55;pointer-events:none}
+
+/* 首页卡片 */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;margin:18px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;color:var(--fg);display:block}
+.card:hover{border-color:var(--accent);text-decoration:none;box-shadow:0 2px 10px rgba(51,112,255,.08)}
+.card .no{font-family:Consolas,monospace;color:var(--accent);font-weight:700}
+.card .ti{font-weight:700;margin:2px 0 4px}
+.card .de{font-size:13.5px;color:var(--muted);line-height:1.6}
+.card.todo{opacity:.6}
+.card .st{float:right;font-size:12px}
+.st-done{color:var(--good)}.st-todo{color:var(--muted)}
+
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media (max-width:760px){.two{grid-template-columns:1fr}.three{grid-template-columns:1fr}}
+.small{font-size:13.5px;color:var(--muted)}
+kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:12px;background:#fff}
+
+/* 框架稿：章节结构与要点，正文待补 */
+.badge.draft{background:#fff;border:1px dashed #b8bfcc;color:#646a73;line-height:20px}
+.draft-note{border:1px dashed #c9ced8;background:#fbfbfc;border-radius:10px;padding:10px 16px;margin:16px 0;font-size:14px;color:var(--muted)}
+.draft-note b{color:var(--fg)}
+ul.plan{list-style:none;padding-left:2px;margin:6px 0 4px}
+ul.plan li{position:relative;padding-left:18px;color:#3b414d;margin:3px 0}
+ul.plan li::before{content:"▸";position:absolute;left:2px;color:var(--accent)}
+.sec-lv{display:inline-block;font-size:12px;font-weight:600;line-height:20px;vertical-align:3px;margin-left:8px;padding:0 8px;border-radius:10px}
+.sec-lv.cap{background:#e3f6eb;color:#12693b}.sec-lv.demo{background:#e6efff;color:#2448b8}
+.pos-table th{width:16%}
+.pos-table td ul{margin:0;padding-left:18px}
+.st-draft{color:var(--warn)}
+.card.draft{border-style:dashed}
+.outline-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:16px 0}
+.outline-grid .ol{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+.outline-grid .ol.draft{border-style:dashed}
+.outline-grid .ol .hd{font-weight:700;margin-bottom:4px}
+.outline-grid .ol .hd small{font-weight:400;margin-left:6px}
+.outline-grid .ol ul{list-style:none;padding:0;margin:0;font-size:13px;line-height:1.7;color:#3b414d}
+
+/* 补充材料目录 */
+.rate{color:#e8930c;font-size:13px;letter-spacing:1px;white-space:nowrap}
+.rate .off{color:#d6dae2}
+.tag{display:inline-block;font-size:11.5px;padding:0 6px;border-radius:4px;line-height:19px;margin:1px 4px 1px 0;background:#eceff4;color:#4a5160;white-space:nowrap}
+.tag.m{background:#f1eaff;color:#5b2fb8}
+.tag.ue{background:#fff0dd;color:#924700}
+.tag.rt{background:#e6efff;color:#2448b8}
+.tag.gi{background:#e3f6eb;color:#12693b}
+.tag.no{background:#fde7e7;color:#b42318}
+.mtable td:first-child{white-space:nowrap}
+.mtable .ttl{font-weight:600}
+.mtable .who{color:var(--muted);font-size:13px}
+.mtable .why{font-size:13.5px}
+.grp-note{font-size:13.5px;color:var(--muted);margin:2px 0 10px}
+.pick{display:grid;grid-template-columns:1fr;gap:12px;margin:16px 0}
+.pick .pk{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:12px 16px}
+.pick .pk .h{font-weight:700;margin-bottom:2px}
+.pick .pk .m{font-size:13px;color:var(--muted);margin-bottom:6px}
+.pick .pk .b{font-size:14px;line-height:1.7}
+
+/* 会议精读 */
+figure img{max-width:100%;height:auto;border-radius:6px;display:block;margin:0 auto}
+.two figure{margin:0}
+.tg{display:inline-block;font-size:11.5px;line-height:18px;padding:0 5px;border-radius:4px;margin-right:4px;font-weight:600;vertical-align:1px;white-space:nowrap}
+.tg.say{background:#e6efff;color:#2448b8}.tg.src{background:#e3f6eb;color:#12693b}.tg.exp{background:#fff0dd;color:#924700}.tg.inf{background:#fde7e7;color:#b42318}
+
+</style>
+<script>
+/* GI 知识库 · 公共脚本：目录生成、阅读模式切换、代码复制、滚动高亮 */
+(function () {
+  // 阅读模式：入门 / 完整（进阶内容 .adv 在入门模式下隐藏）
+  var KEY = 'gi-kb-mode';
+  function setMode(m) {
+    document.body.classList.toggle('simple', m === 'simple');
+    document.querySelectorAll('.mode-toggle button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.mode === m);
+    });
+    try { localStorage.setItem(KEY, m); } catch (e) {}
+  }
+  var saved = 'full';
+  try { saved = localStorage.getItem(KEY) || 'full'; } catch (e) {}
+
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.mode-toggle button').forEach(function (b) {
+      b.addEventListener('click', function () { setMode(b.dataset.mode); });
+    });
+    setMode(saved);
+
+    // 目录
+    var toc = document.querySelector('nav.toc');
+    var heads = document.querySelectorAll('main h2[id], main h3[id]');
+    if (toc && heads.length) {
+      heads.forEach(function (h) {
+        var a = document.createElement('a');
+        a.href = '#' + h.id;
+        a.textContent = h.dataset.toc || h.textContent;
+        a.className = h.tagName.toLowerCase();
+        toc.appendChild(a);
+      });
+      var links = toc.querySelectorAll('a[href^="#"]');
+      var onScroll = function () {
+        var cur = null;
+        heads.forEach(function (h) { if (h.getBoundingClientRect().top < 120) cur = h.id; });
+        links.forEach(function (l) { l.classList.toggle('active', l.getAttribute('href') === '#' + cur); });
+      };
+      window.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+    }
+
+    // 代码复制按钮
+    document.querySelectorAll('pre').forEach(function (pre) {
+      var btn = document.createElement('button');
+      btn.className = 'copy';
+      btn.textContent = '复制';
+      btn.addEventListener('click', function () {
+        var text = (pre.querySelector('code') || pre).innerText;
+        var done = function () { btn.textContent = '已复制'; setTimeout(function () { btn.textContent = '复制'; }, 1200); };
+        if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, done); else done();
+      });
+      pre.appendChild(btn);
+    });
+  });
+})();
+
+/* 小工具：canvas 高清适配，返回 2D 上下文与逻辑尺寸 */
+function giCanvas(cv, h) {
+  var dpr = window.devicePixelRatio || 1;
+  var w = cv.clientWidth || 800;
+  cv.style.height = h + 'px';
+  cv.width = Math.round(w * dpr);
+  cv.height = Math.round(h * dpr);
+  var ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx: ctx, w: w, h: h };
+}
+
+</script>
+</head>
+<body>
+<header class="topbar">
+  <a class="home" href="../index.html">GI 知识库</a><span class="cur">/ 08 硬件光追</span><span class="spacer"></span>
+  <div class="mode-toggle"><button data-mode="simple">入门模式</button><button data-mode="full">完整模式</button></div>
+</header>
+<div class="layout">
+<nav class="toc"><div class="toc-title">本篇目录</div></nav>
+<main>
+
+<h1>08 硬件光追：BVH、Ray Query 与移动 GPU</h1>
+<p class="subtitle">“真正的光线追踪”在 GPU 上是怎么跑起来的，以及它在手机上能做到哪一步</p>
+<div class="meta"><span class="badge lv1">入门</span><span class="badge lv2">含进阶内容</span><span class="badge b-mobile">移动端重点</span><span class="badge">阅读约 50 分钟</span></div>
+<div class="simple-hint">当前是入门模式，公式推导和源码细节已折叠。点右上角“完整模式”可展开。</div>
+
+<div class="box tldr"><div class="t">一句话结论</div>
+<p>硬件光追把“光线和三角形求交”这一步交给 GPU 上的专用电路，再配合加速结构（BVH）把每条光线的成本降到可以实时的量级。但它<b>只解决了“求交”</b>——光线发多少条、命中点怎么着色、噪声怎么压，仍然是上层方案（Lumen、DDGI、光追阴影）的事。在移动端，它通常以 <b>Ray Query</b> 的形式被少量、定点地使用（阴影、反射、探针），而不是全屏路径追踪。</p></div>
+
+<div class="box beginner"><div class="t">小白先读这个（5 分钟，不用懂任何术语）</div>
+
+<div class="bsec">① 这一篇要解决什么问题</div>
+<p>前面几篇都在想办法“绕开”真正的光线追踪：用屏幕上的深度、用距离场、用探针。这一篇回到最根本的问题：<b>“真正的光线追踪”在 GPU 上到底是怎么跑的？为什么它那么贵？手机上能做到哪一步？</b></p>
+<p>先澄清一个最常见的误解：<b>硬件光追不等于“画面更好”，它只做一件事——快速回答“这条光线撞到了哪个三角形”</b>。至于要发多少条光线、撞到之后怎么算亮度、画面有噪点怎么办，全是上层方案（Lumen、DDGI、光追阴影）的事。所以“有光追硬件”只是给了你一支更快的笔，作文还得自己写。</p>
+
+<div class="bsec">② 核心想法，三步</div>
+<ol class="steps">
+<li><span class="k">1</span><b>先排除一大片：BVH 把几百万个三角形装进“盒子套盒子”的树里。</b>光线进来先撞最大的盒子，没撞到就整片跳过；撞到了才钻进去看小盒子。于是一条光线只需测几十个盒子、几个三角形，而不是几百万个。这是光追能实时的前提。</li>
+<li><span class="k">2</span><b>专用电路负责“撞盒子”和“撞三角形”。</b>GPU 里叫 RT 单元的硬件，就是专门干这两件事的，比通用算力快得多。但它<b>只管找命中，不管着色</b>——找到之后那个点亮不亮、什么颜色，还是普通 shader 去算。</li>
+<li><span class="k">3</span><b>手机上主流用“内联光追”（Ray Query），而不是完整光追管线。</b>不另起一套光追管线，而是在普通的 compute / fragment shader 里直接调一个函数发光线。原因：中低端芯片往往只实现了 Ray Query、省掉切换管线的开销、而且每个像素只发 1～几条光线（阴影、镜面反射），不做漫反射 GI 和路径追踪。旗舰 GPU（Adreno 8xx、Immortalis G7xx 起）也支持完整 RT Pipeline，但移动游戏里基本不用。</li>
+</ol>
+<p>一个反直觉但重要的事实：光追的快慢<b>不只取决于光线数量，还取决于光线方向是否“整齐”</b>。相邻像素的光线方向差不多（阴影、镜面反射）就快；四面八方随机（漫反射 GI）就慢——GPU 是 32 条线程锁步跑的，方向一乱就互相等。</p>
+
+<div class="bsec">③ 本篇会碰到的新词（现在只需眼熟，不用记住）</div>
+<div class="tw"><table class="gloss">
+<tr><th>词</th><th>一句话解释</th><th>详见</th></tr>
+<tr><td>BVH</td><td>“盒子套盒子”的树，把三角形分层打包，让光线能整片排除</td><td>第 1、2 节</td></tr>
+<tr><td>AABB</td><td>轴对齐包围盒——边和坐标轴平行的长方体，最小的那种“盒子”</td><td>第 1 节</td></tr>
+<tr><td>BLAS / TLAS</td><td>两级结构：BLAS 装一个模型的三角形，TLAS 装场景里所有模型的位置</td><td>第 2.2 节</td></tr>
+<tr><td>Refit</td><td>模型动了只更新盒子位置、不重建树，便宜</td><td>第 2.3 节</td></tr>
+<tr><td>RT Pipeline</td><td>“正统”光追：专用的着色器（RayGen/ClosestHit…），开销大</td><td>第 3.1 节</td></tr>
+<tr><td>Ray Query</td><td>“内联”光追：在任何 shader 里直接调函数发光线，<b>移动端主力</b>（旗舰 GPU 另有 RT Pipeline，但少用）</td><td>第 3.2 节</td></tr>
+<tr><td>SBT</td><td>着色器绑定表：RT Pipeline 用来“按物体选着色器”的查找表，Ray Query 没有</td><td>第 3.1 节</td></tr>
+<tr><td>相干性 / 发散</td><td>相邻光线方向是否接近；越整齐越快</td><td>第 4 节</td></tr>
+<tr><td>VK_KHR_ray_query</td><td>Android 上发光线用的 Vulkan 扩展名</td><td>第 6.1 节</td></tr>
+</table></div>
+
+<div class="bsec">④ 怎么读这一篇</div>
+<p class="howto"><span class="must">必读：</span>第 1 节（BVH 的“盒子套盒子”思想、光栅化 vs 光追对照表）、第 2.2 节（BLAS/TLAS 两级）、第 2.6 节（演示，一定要拖一下）、第 3.3 节（两者的差别与选型）、第 4 节的相干性表、第 5 节的成本表。<br>
+<span class="skip">可以跳过：</span>第 2.1 节的 SAH 公式、2.3–2.5 节、第 3.1/3.5 节的 API 细节、第 6.1 节、第 7 节 UE 细节、第 8 节抓帧。<br>
+<span class="skip">卡住了：</span>“为什么漫反射 GI 要发那么多光线”→ 回 <a href="../01-math/index.html">01 篇</a>第 4 节；“有噪点怎么办”→ 去 <a href="../09-denoise-temporal/index.html">09 篇</a>第 1 节；想知道 Lumen 怎么用硬件光追 → <a href="../07-lumen/index.html">07 篇</a>第 4.2 节。</p>
+
+<div class="remember"><b>读完只要记住一句话：</b>硬件光追 = <b>用 BVH“盒子套盒子”排除大片空间 + 专用电路做求交</b>；它<b>只负责“撞到哪”，不负责“多亮”</b>；手机上主流用 Ray Query（旗舰 GPU 也有 RT Pipeline，但少用）、每像素 1～几条光线、用在阴影和镜面反射上，<b>“光追项目”≠“全屏光追”</b>。</div>
+</div>
+<h2 id="pos">本篇定位</h2>
+<div class="tw"><table class="pos-table">
+<tr><th>解决什么问题</th><td>SDF / 体素精度不够、屏幕空间信息缺失时，需要精确的阴影、反射和 GI 光线</td></tr>
+<tr><th>前置篇</th><td>01（蒙特卡洛）、06（软件求交的替代方案）</td></tr>
+<tr><th>四问模型</th><td>只回答了“和什么求交”：三角形 BVH。其余三问由上层方案决定（Lumen HWRT、DDGI、光追阴影等）</td></tr>
+<tr><th>本篇重点</th><td>理解硬件光追的成本模型——它贵在哪、便宜在哪，移动端能用到哪一步</td></tr>
+</table></div>
+
+<h2 id="s1" data-toc="1. 光线求交为什么贵">1. 光线求交为什么贵 <span class="badge lv1">入门</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>一条光线要和几百万个三角形逐一测试是走不通的，所以先用“盒子套盒子”（BVH）把大片空间排除掉。这一节还放了一张光栅化 vs 光追的对照表，澄清两者是互补而不是替代。</p>
+<p>先回到最朴素的问题：一条光线射进场景，怎么知道它第一个碰到哪个三角形？最直接的<b>暴力法</b>是把这条光线和场景里<b>每一个三角形</b>都做一次求交测试，取最近的那个命中。一个场景几百万个三角形，一条光线就要做几百万次测试——而实时渲染一帧可能要发几百万条光线（每像素一条阴影光线就是上千万条）。乘起来是天文数字，这条路走不通。</p>
+
+<div class="box key"><div class="t">加速结构的核心思想：先排除一大片</div>
+<p>与其逐三角形测试，不如先把场景<b>分层打包</b>：用一些盒子（AABB，轴对齐包围盒）把三角形分组，盒子再套盒子，形成一棵树。光线进来后，先和顶层的大盒子测试——没碰到就整片排除；碰到了才往下钻，进入子盒子。这样一条光线通常只需要测试几十个盒子、几个三角形，而不是几百万个三角形。<b>这棵树就是 BVH（Bounding Volume Hierarchy，包围盒层次）</b>，它是硬件光追能实时的前提。</p></div>
+
+<p>这里有一个容易混淆的根本区别，值得单独说清：</p>
+<div class="tw"><table>
+<tr><th style="width:20%"></th><th>光栅化（Rasterization）</th><th>光线追踪（Ray Tracing）</th></tr>
+<tr><td><b>遍历方向</b></td><td>按<b>三角形</b>遍历：每个三角形投影到屏幕，覆盖它扫过的像素</td><td>按<b>光线</b>遍历：每个像素（或探针）发一条光线，找它命中的三角形</td></tr>
+<tr><td><b>天然擅长</b></td><td>直接光、阴影贴图、不透明表面</td><td>反射、折射、精确阴影、间接光</td></tr>
+<tr><td><b>瓶颈</b></td><td>像素填充率、过绘制</td><td>光线求交、噪声</td></tr>
+</table></div>
+<p>两者不是替代关系，而是互补：现代实时渲染几乎都是<b>光栅化打底 + 少量光线追踪补短板</b>。硬件光追的意义，就是让“按光线遍历”这件事第一次变得足够便宜，可以混进光栅化管线里。</p>
+
+<h2 id="s2" data-toc="2. BVH 加速结构">2. BVH 加速结构 <span class="badge lv2">进阶</span><span class="sec-lv demo">演示</span></h2>
+
+<p class="lead"><span class="lab">这节在干嘛</span>BVH 这棵树怎么建（2.1）、为什么分 BLAS/TLAS 两级（2.2）、模型动了是重建还是只挪盒子（2.3）、内存多大（2.4）、骨骼动画为什么每帧都要重建（2.5），最后有交互演示（2.6）。<b>入门重点看 2.2 和 2.6。</b><span class="skip">SAH 公式可以跳过。</span></p>
+<h3 id="s2-1">2.1 层次包围盒：怎么建、怎么走</h3>
+<p>BVH 是一棵二叉树（也有多叉的变体）。<b>叶子节点</b>装一小撮三角形（通常 1～16 个），<b>内部节点</b>装一个能罩住它所有后代的 AABB。构建就是反复“切分”：把一堆三角形分成两组，各自再切，直到每组够小。切得好不好，直接决定遍历快不快。</p>
+
+<figure>
+<img src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiIHN0YW5kYWxvbmU9Im5vIj8+CjwhLS0gQ3JlYXRlZCB3aXRoIElua3NjYXBlIChodHRwOi8vd3d3Lmlua3NjYXBlLm9yZy8pIC0tPgoKPHN2ZwogICB2ZXJzaW9uPSIxLjEiCiAgIGlkPSJzdmcxIgogICB3aWR0aD0iMzg5LjkwNjY4IgogICBoZWlnaHQ9IjEzNC44IgogICB2aWV3Qm94PSIwIDAgMzg5LjkwNjY4IDEzNC44IgogICBzb2RpcG9kaTpkb2NuYW1lPSJwaGEwN2YwMy5lcHMiCiAgIHhtbG5zOmlua3NjYXBlPSJodHRwOi8vd3d3Lmlua3NjYXBlLm9yZy9uYW1lc3BhY2VzL2lua3NjYXBlIgogICB4bWxuczpzb2RpcG9kaT0iaHR0cDovL3NvZGlwb2RpLnNvdXJjZWZvcmdlLm5ldC9EVEQvc29kaXBvZGktMC5kdGQiCiAgIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIKICAgeG1sbnM6c3ZnPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CiAgPGRlZnMKICAgICBpZD0iZGVmczEiIC8+CiAgPHNvZGlwb2RpOm5hbWVkdmlldwogICAgIGlkPSJuYW1lZHZpZXcxIgogICAgIHBhZ2Vjb2xvcj0iI2ZmZmZmZiIKICAgICBib3JkZXJjb2xvcj0iIzAwMDAwMCIKICAgICBib3JkZXJvcGFjaXR5PSIwLjI1IgogICAgIGlua3NjYXBlOnNob3dwYWdlc2hhZG93PSIyIgogICAgIGlua3NjYXBlOnBhZ2VvcGFjaXR5PSIwLjAiCiAgICAgaW5rc2NhcGU6cGFnZWNoZWNrZXJib2FyZD0iMCIKICAgICBpbmtzY2FwZTpkZXNrY29sb3I9IiNkMWQxZDEiPgogICAgPGlua3NjYXBlOnBhZ2UKICAgICAgIHg9IjAiCiAgICAgICB5PSIwIgogICAgICAgaW5rc2NhcGU6bGFiZWw9IjEiCiAgICAgICBpZD0icGFnZTEiCiAgICAgICB3aWR0aD0iMzg5LjkwNjY4IgogICAgICAgaGVpZ2h0PSIxMzQuOCIKICAgICAgIG1hcmdpbj0iMCIKICAgICAgIGJsZWVkPSIwIiAvPgogIDwvc29kaXBvZGk6bmFtZWR2aWV3PgogIDxnCiAgICAgaWQ9ImcxIgogICAgIGlua3NjYXBlOmdyb3VwbW9kZT0ibGF5ZXIiCiAgICAgaW5rc2NhcGU6bGFiZWw9IjEiPgogICAgPGcKICAgICAgIGlkPSJncm91cC1SNSI+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMiIKICAgICAgICAgZD0ibSAxMjYuMTM3LDM5Ni40NDkgYyAtNTcuMzA1LDAgLTEwMy43Njk4LC00Ni40NjEgLTEwMy43Njk4LC0xMDMuNzc3IDAsLTU3LjMxNyA0Ni40NjQ4LC0xMDMuNzcgMTAzLjc2OTgsLTEwMy43NyA1Ny4zMjQsMCAxMDMuNzgxLDQ2LjQ1MyAxMDMuNzgxLDEwMy43NyAwLDU3LjMxNiAtNDYuNDU3LDEwMy43NzcgLTEwMy43ODEsMTAzLjc3NyB6IG0gMCwtNSBjIDU0LjQ2OCwwIDk4Ljc4MSwtNDQuMzA4IDk4Ljc4MSwtOTguNzc3IDAsLTU0LjQ2NSAtNDQuMzEzLC05OC43NyAtOTguNzgxLC05OC43NyAtNTQuNDYxMiwwIC05OC43Njk4LDQ0LjMwNSAtOTguNzY5OCw5OC43NyAwLDU0LjQ2OSA0NC4zMDg2LDk4Ljc3NyA5OC43Njk4LDk4Ljc3NyIKICAgICAgICAgc3R5bGU9ImZpbGw6IzIzMWYyMDtmaWxsLW9wYWNpdHk6MTtmaWxsLXJ1bGU6bm9uemVybztzdHJva2U6bm9uZSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMyIKICAgICAgICAgZD0ibSAyODAuMjc3LDU4Mi4zMDEgMjYuNTE2LC0xMjAuNjE3IDI2LjUxMiwtMTIwLjYxIDkxLjIwMyw4My4yNjYgOTEuMTkxLDgzLjI2NSAtMTE3LjcwNywzNy4zNDQgLTExNy43MTUsMzcuMzUyIHogbSA2Ljc0MywtNy4zODMgMTA5LjQ2LC0zNC43MyAxMDkuNDU0LC0zNC43MzEgLTg0Ljc5NywtNzcuNDI2IC04NC44MDksLTc3LjQyNiAtMjQuNjUyLDExMi4xNTMgLTI0LjY1NiwxMTIuMTYiCiAgICAgICAgIHN0eWxlPSJmaWxsOiMyMzFmMjA7ZmlsbC1vcGFjaXR5OjE7ZmlsbC1ydWxlOm5vbnplcm87c3Ryb2tlOm5vbmUiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDQiCiAgICAgICAgIGQ9Ik0gNTQ0LjY4OCw5OTEuNDg4IDc0Mi43MzQsNzczLjQ0NSA5NDAuNzgxLDU1NS40MDYgODg0LjcyNyw2OTkuNjQxIDgyOC42NzIsODQzLjg2NyA2ODYuNjgsOTE3LjY3NiA1NDQuNjg4LDk5MS40ODggWiBNIDU2Ny4xODQsOTc0LjE2IDY4NC4zNzUsOTEzLjIzOCA4MjQuNjkxLDg0MC4yOTcgODgwLjA2Niw2OTcuODI4IDkyNi4zNTIsNTc4LjcyNyA3NDYuNDM4LDc3Ni44MDkgNTY3LjE4NCw5NzQuMTYiCiAgICAgICAgIHN0eWxlPSJmaWxsOiMyMzFmMjA7ZmlsbC1vcGFjaXR5OjE7ZmlsbC1ydWxlOm5vbnplcm87c3Ryb2tlOm5vbmUiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDUiCiAgICAgICAgIGQ9Ik0gNTMwLjcyMyw1OTYuOTk2IEggOS4xNjAxNiB2IC00MjQgSCA1MzAuNzIzIHYgNDI0IHogbSAtNSwtNSB2IC00MTQgSCAxNC4xNjAyIHYgNDE0IEggNTI1LjcyMyIKICAgICAgICAgc3R5bGU9ImZpbGw6IzIzMWYyMDtmaWxsLW9wYWNpdHk6MTtmaWxsLXJ1bGU6bm9uemVybztzdHJva2U6bm9uZSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoNiIKICAgICAgICAgZD0iTSAwLDEwMTEuMDQgViAxNjUuMDc4IGwgOTYwLjk0MSwtMSBWIDEwMTAuMDQgTCAwLDEwMTEuMDQgWiBtIDUsLTUgOTUwLjk0MSwtMSBWIDE2OS4wODIgTCA1LDE3MC4wNzQgdiA4MzUuOTY2IgogICAgICAgICBzdHlsZT0iZmlsbDojMjMxZjIwO2ZpbGwtb3BhY2l0eToxO2ZpbGwtcnVsZTpub256ZXJvO3N0cm9rZTpub25lIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg3IgogICAgICAgICBkPSJtIDE4NTguMTYsNDA3LjQ0MSAyNi41MSwtMTIwLjYxNyAyNi41MSwtMTIwLjYwMSA5MS4yLDgzLjI1NyA5MS4xOSw4My4yNyAtMTE3LjcsMzcuMzQ4IC0xMTcuNzEsMzcuMzQzIHogbSA2Ljc0LC03LjM4MiAxMDkuNDYsLTM0LjcyNyAxMDkuNDUsLTM0LjczIC04NC44LC03Ny40MjYgLTg0LjgsLTc3LjQyMiAtMjQuNjYsMTEyLjE0NCAtMjQuNjUsMTEyLjE2MSIKICAgICAgICAgc3R5bGU9ImZpbGw6IzIzMWYyMDtmaWxsLW9wYWNpdHk6MTtmaWxsLXJ1bGU6bm9uemVybztzdHJva2U6bm9uZSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoOCIKICAgICAgICAgZD0ibSAxNDQzLjUyLDQwNC4zODcgYyAtNTcuMzIsMCAtMTAzLjc4LC00Ni40NjEgLTEwMy43OCwtMTAzLjc3OCAwLC01Ny4zMiA0Ni40NiwtMTAzLjc3NyAxMDMuNzgsLTEwMy43NzcgNTcuMzEsMCAxMDMuNzcsNDYuNDU3IDEwMy43NywxMDMuNzc3IDAsNTcuMzE3IC00Ni40NiwxMDMuNzc4IC0xMDMuNzcsMTAzLjc3OCB6IG0gMCwtNSBjIDU0LjQ2LDAgOTguNzcsLTQ0LjMxMyA5OC43NywtOTguNzc4IDAsLTU0LjQ2NCAtNDQuMzEsLTk4Ljc3NyAtOTguNzcsLTk4Ljc3NyAtNTQuNDcsMCAtOTguNzgsNDQuMzEzIC05OC43OCw5OC43NzcgMCw1NC40NjUgNDQuMzEsOTguNzc4IDk4Ljc4LDk4Ljc3OCIKICAgICAgICAgc3R5bGU9ImZpbGw6IzIzMWYyMDtmaWxsLW9wYWNpdHk6MTtmaWxsLXJ1bGU6bm9uemVybztzdHJva2U6bm9uZSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoOSIKICAgICAgICAgZD0iTSAyMjEyLjUxLDkxNC41MTYgMTcxMi45LDY1OC4wMzUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46YmV2ZWw7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDEwIgogICAgICAgICBkPSJtIDIyMDYuNiw5MTQuNTE2IDUyMy42LC0yNTYuODYiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46YmV2ZWw7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDExIgogICAgICAgICBkPSJNIDE3MTAuNjMsNjU0LjcyNyAxNDY0LjEzLDQwOC4yMTkiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46YmV2ZWw7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDEyIgogICAgICAgICBkPSJNIDE3MTMuNTksNjU0LjcyNyAxOTU1LjY2LDQxMi42NDUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46YmV2ZWw7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDEzIgogICAgICAgICBkPSJtIDIxNTkuMzcsOTE0LjUxNiBjIDAsMzAuOTggMjUuMTEsNTYuMDg5IDU2LjA5LDU2LjA4OSAzMC45OCwwIDU2LjA5LC0yNS4xMDkgNTYuMDksLTU2LjA4OSAwLC0zMC45ODEgLTI1LjExLC01Ni4wODYgLTU2LjA5LC01Ni4wODYgLTMwLjk4LDAgLTU2LjA5LDI1LjEwNSAtNTYuMDksNTYuMDg2IgogICAgICAgICBzdHlsZT0iZmlsbDojZmZmZmZmO2ZpbGwtb3BhY2l0eToxO2ZpbGwtcnVsZTpub256ZXJvO3N0cm9rZTpub25lIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgxNCIKICAgICAgICAgZD0ibSAyMTU5LjM3LDkxNC41MTYgYyAwLDMwLjk4IDI1LjExLDU2LjA4OSA1Ni4wOSw1Ni4wODkgMzAuOTgsMCA1Ni4wOSwtMjUuMTA5IDU2LjA5LC01Ni4wODkgMCwtMzAuOTgxIC0yNS4xMSwtNTYuMDg2IC01Ni4wOSwtNTYuMDg2IC0zMC45OCwwIC01Ni4wOSwyNS4xMDUgLTU2LjA5LDU2LjA4NiB6IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgxNSIKICAgICAgICAgZD0ibSAxNjUyLjI5LDY1Mi40NjUgYyAwLDMwLjk4IDI1LjExLDU2LjA5IDU2LjA5LDU2LjA5IDMwLjk4LDAgNTYuMDksLTI1LjExIDU2LjA5LC01Ni4wOSAwLC0zMC45NzcgLTI1LjExLC01Ni4wODYgLTU2LjA5LC01Ni4wODYgLTMwLjk4LDAgLTU2LjA5LDI1LjEwOSAtNTYuMDksNTYuMDg2IgogICAgICAgICBzdHlsZT0iZmlsbDojZmZmZmZmO2ZpbGwtb3BhY2l0eToxO2ZpbGwtcnVsZTpub256ZXJvO3N0cm9rZTpub25lIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgxNiIKICAgICAgICAgZD0ibSAxNjUyLjI5LDY1Mi40NjUgYyAwLDMwLjk4IDI1LjExLDU2LjA5IDU2LjA5LDU2LjA5IDMwLjk4LDAgNTYuMDksLTI1LjExIDU2LjA5LC01Ni4wOSAwLC0zMC45NzcgLTI1LjExLC01Ni4wODYgLTU2LjA5LC01Ni4wODYgLTMwLjk4LDAgLTU2LjA5LDI1LjEwOSAtNTYuMDksNTYuMDg2IHoiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46YmV2ZWw7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDE3IgogICAgICAgICBkPSJNIDI1MzcuNyw4MDQuNjUyIDI4MDguNDMsNjYzLjkwNiAyOTE1LjMyLDM4OC44OTEgWiIKICAgICAgICAgc3R5bGU9ImZpbGw6I2ZmZmZmZjtmaWxsLW9wYWNpdHk6MTtmaWxsLXJ1bGU6bm9uemVybztzdHJva2U6bm9uZSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMTgiCiAgICAgICAgIGQ9Im0gMjUyNi40NSw4MTMuMzE2IDE5OC4wNCwtMjE4LjA0MyAxOTguMDUsLTIxOC4wNDMgLTU2LjA2LDE0NC4yMzEgLTU2LjA2LDE0NC4yMjcgLTE0MS45OCw3My44MTYgLTE0MS45OSw3My44MTIgeiBtIDIyLjQ5LC0xNy4zMzIgMTE3LjE5LC02MC45MjEgMTQwLjMyLC03Mi45NDYgNTUuMzgsLTE0Mi40NjkgNDYuMjksLTExOS4wOTcgLTE3OS45MywxOTguMDgyIC0xNzkuMjUsMTk3LjM1MSIKICAgICAgICAgc3R5bGU9ImZpbGw6IzIzMWYyMDtmaWxsLW9wYWNpdHk6MTtmaWxsLXJ1bGU6bm9uemVybztzdHJva2U6bm9uZSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMTkiCiAgICAgICAgIGQ9Im0gMjA5Ny43NiwxNzUuNzU0IHYgLTEyLjUgaCAtMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDIwIgogICAgICAgICBkPSJNIDIwNjkuNTcsMTYzLjI1NCBIIDE4NjguMTIiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6MjYuMTYyOCwgMTUuNjk3NztzdHJva2UtZGFzaG9mZnNldDowO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDIxIgogICAgICAgICBkPSJtIDE4NjAuMjYsMTYzLjI1NCBoIC0xMi41IHYgMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDIyIgogICAgICAgICBkPSJNIDE4NDcuNzYsMTkxLjI1NCBWIDM5MC4yMzgiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6MjUuODQyLCAxNS41MDUyO3N0cm9rZS1kYXNob2Zmc2V0OjA7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMjMiCiAgICAgICAgIGQ9Im0gMTg0Ny43NiwzOTcuOTkyIHYgMTIuNSBoIDEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgyNCIKICAgICAgICAgZD0ibSAxODc1Ljk2LDQxMC40OTIgaCAyMDEuNDUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6MjYuMTYyOCwgMTUuNjk3NztzdHJva2UtZGFzaG9mZnNldDowO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDI1IgogICAgICAgICBkPSJtIDIwODUuMjYsNDEwLjQ5MiBoIDEyLjUgdiAtMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDI2IgogICAgICAgICBkPSJNIDIwOTcuNzYsMzgyLjQ4OCBWIDE4My41MDgiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6MjUuODQyLCAxNS41MDUyO3N0cm9rZS1kYXNob2Zmc2V0OjA7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMjciCiAgICAgICAgIGQ9Im0gNTE5Ljg4NywzNTEuOTE0IHYgLTEyLjUgaCAtMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDI4IgogICAgICAgICBkPSJNIDQ5MS42ODgsMzM5LjQxNCBIIDI5MC4yMzQiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6MjYuMTYyOCwgMTUuNjk3NztzdHJva2UtZGFzaG9mZnNldDowO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDI5IgogICAgICAgICBkPSJtIDI4Mi4zODcsMzM5LjQxNCBoIC0xMi41IHYgMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDMwIgogICAgICAgICBkPSJNIDI2OS44ODcsMzY3LjQxOCBWIDU2Ni40MDIiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6MjUuODQyLCAxNS41MDUyO3N0cm9rZS1kYXNob2Zmc2V0OjA7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMzEiCiAgICAgICAgIGQ9Im0gMjY5Ljg4Nyw1NzQuMTU2IHYgMTIuNSBoIDEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgzMiIKICAgICAgICAgZD0iTSAyOTguMDg2LDU4Ni42NTYgSCA0OTkuNTQzIgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDozLjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46YmV2ZWw7c3Ryb2tlLW1pdGVybGltaXQ6NDtzdHJva2UtZGFzaGFycmF5OjI2LjE2MjgsIDE1LjY5Nzc7c3Ryb2tlLWRhc2hvZmZzZXQ6MDtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgzMyIKICAgICAgICAgZD0ibSA1MDcuMzg3LDU4Ni42NTYgaCAxMi41IHYgLTEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgzNCIKICAgICAgICAgZD0iTSA1MTkuODg3LDU1OC42NTIgViAzNTkuNjY4IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDozLjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46YmV2ZWw7c3Ryb2tlLW1pdGVybGltaXQ6NDtzdHJva2UtZGFzaGFycmF5OjI1Ljg0MiwgMTUuNTA1MjtzdHJva2UtZGFzaG9mZnNldDowO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDM1IgogICAgICAgICBkPSJtIDE1NTAuMzUsMjAzLjIzIHYgLTEyLjUgaCAtMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDM2IgogICAgICAgICBkPSJNIDE1MjEuNjYsMTkwLjczIEggMTM1Ny4wNCIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheToyNi45ODY2LCAxNi4xOTI7c3Ryb2tlLWRhc2hvZmZzZXQ6MDtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgzNyIKICAgICAgICAgZD0ibSAxMzQ4Ljk1LDE5MC43MyBoIC0xMi41IHYgMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDM4IgogICAgICAgICBkPSJNIDEzMzYuNDUsMjE2LjgyIFYgMzkxLjE5OSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheToyMi42NDY2LCAxMy41ODg7c3Ryb2tlLWRhc2hvZmZzZXQ6MDtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgzOSIKICAgICAgICAgZD0ibSAxMzM2LjQ1LDM5Ny45OTIgdiAxMi41IGggMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDQwIgogICAgICAgICBkPSJtIDEzNjUuMTQsNDEwLjQ5MiBoIDE2NC42MiIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheToyNi45ODY2LCAxNi4xOTI7c3Ryb2tlLWRhc2hvZmZzZXQ6MDtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg0MSIKICAgICAgICAgZD0ibSAxNTM3Ljg1LDQxMC40OTIgaCAxMi41IHYgLTEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg0MiIKICAgICAgICAgZD0iTSAxNTUwLjM1LDM4NC40MDIgViAyMTAuMDIzIgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDozLjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46YmV2ZWw7c3Ryb2tlLW1pdGVybGltaXQ6NDtzdHJva2UtZGFzaGFycmF5OjIyLjY0NjYsIDEzLjU4ODtzdHJva2UtZGFzaG9mZnNldDowO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDQzIgogICAgICAgICBkPSJtIDIzMy4wOTgsMTk1LjI5MyB2IC0xMi41IGggLTEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg0NCIKICAgICAgICAgZD0iTSAyMDQuNDAyLDE4Mi43OTMgSCAzOS43ODUyIgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDozLjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46YmV2ZWw7c3Ryb2tlLW1pdGVybGltaXQ6NDtzdHJva2UtZGFzaGFycmF5OjI2Ljk4NjYsIDE2LjE5MjtzdHJva2UtZGFzaG9mZnNldDowO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDQ1IgogICAgICAgICBkPSJtIDMxLjY5MTQsMTgyLjc5MyBoIC0xMi41IHYgMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDQ2IgogICAgICAgICBkPSJNIDE5LjE5MTQsMjA4Ljg4MyBWIDM4My4yNjIiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6MjIuNjQ2NiwgMTMuNTg4O3N0cm9rZS1kYXNob2Zmc2V0OjA7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoNDciCiAgICAgICAgIGQ9Im0gMTkuMTkxNCwzOTAuMDU1IHYgMTIuNSBoIDEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg0OCIKICAgICAgICAgZD0iTSA0Ny44ODI4LDQwMi41NTUgSCAyMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheToyNi45ODY2LCAxNi4xOTI7c3Ryb2tlLWRhc2hvZmZzZXQ6MDtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg0OSIKICAgICAgICAgZD0ibSAyMjAuNTk4LDQwMi41NTUgaCAxMi41IHYgLTEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg1MCIKICAgICAgICAgZD0iTSAyMzMuMDk4LDM3Ni40NjUgViAyMDIuMDg2IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDozLjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46YmV2ZWw7c3Ryb2tlLW1pdGVybGltaXQ6NDtzdHJva2UtZGFzaGFycmF5OjIyLjY0NjYsIDEzLjU4ODtzdHJva2UtZGFzaG9mZnNldDowO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDUxIgogICAgICAgICBkPSJtIDk0OS45NDEsNTY5LjAyIHYgLTEyLjUgaCAtMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDUyIgogICAgICAgICBkPSJNIDkyMi4wNzgsNTU2LjUyIEggNTYxLjExNyIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheToyNS42MDAzLCAxNS4zNjAyO3N0cm9rZS1kYXNob2Zmc2V0OjA7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoNTMiCiAgICAgICAgIGQ9Im0gNTUzLjQzOCw1NTYuNTIgaCAtMTIuNSB2IDEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg1NCIKICAgICAgICAgZD0iTSA1NDAuOTM4LDU4NC4xOCBWIDk4MC45NTciCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6MjUuMjcyNCwgMTUuMTYzNDtzdHJva2UtZGFzaG9mZnNldDowO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDU1IgogICAgICAgICBkPSJtIDU0MC45MzgsOTg4LjUzOSB2IDEyLjUwMSBoIDEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg1NiIKICAgICAgICAgZD0iTSA1NjguODAxLDEwMDEuMDQgSCA5MjkuNzYyIgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDozLjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46YmV2ZWw7c3Ryb2tlLW1pdGVybGltaXQ6NDtzdHJva2UtZGFzaGFycmF5OjI1LjYwMDMsIDE1LjM2MDI7c3Ryb2tlLWRhc2hvZmZzZXQ6MDtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg1NyIKICAgICAgICAgZD0ibSA5MzcuNDQxLDEwMDEuMDQgaCAxMi41IHYgLTEyLjUwMSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDU4IgogICAgICAgICBkPSJNIDk0OS45NDEsOTczLjM3OSBWIDU3Ni42MDIiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6MjUuMjcyNCwgMTUuMTYzNDtzdHJva2UtZGFzaG9mZnNldDowO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDU5IgogICAgICAgICBkPSJtIDI5MjIuNTQsMzg5LjczIHYgLTEyLjUgaCAtMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDYwIgogICAgICAgICBkPSJNIDI4OTQuOTksMzc3LjIzIEggMjU0MS4zNiIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheToyNS4wODAxLCAxNS4wNDg7c3Ryb2tlLWRhc2hvZmZzZXQ6MDtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg2MSIKICAgICAgICAgZD0ibSAyNTMzLjg0LDM3Ny4yMyBoIC0xMi41IHYgMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTM0LjgpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDYyIgogICAgICAgICBkPSJNIDI1MjEuMzQsNDA0LjcxOSBWIDc5Ni43NyIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheToyNC45NzE1LCAxNC45ODI5O3N0cm9rZS1kYXNob2Zmc2V0OjA7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoNjMiCiAgICAgICAgIGQ9Im0gMjUyMS4zNCw4MDQuMjU4IHYgMTIuNSBoIDEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDEzNC44KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg2NCIKICAgICAgICAgZD0ibSAyNTQ4Ljg5LDgxNi43NTggaCAzNTMuNjMiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjMuNTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjpiZXZlbDtzdHJva2UtbWl0ZXJsaW1pdDo0O3N0cm9rZS1kYXNoYXJyYXk6MjUuMDgwMSwgMTUuMDQ4O3N0cm9rZS1kYXNob2Zmc2V0OjA7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoNjUiCiAgICAgICAgIGQ9Im0gMjkxMC4wNCw4MTYuNzU4IGggMTIuNSB2IC0xMi41IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDozLjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46YmV2ZWw7c3Ryb2tlLW1pdGVybGltaXQ6NDtzdHJva2UtZGFzaGFycmF5Om5vbmU7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoNjYiCiAgICAgICAgIGQ9Ik0gMjkyMi41NCw3ODkuMjc3IFYgMzk3LjIyMyIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6My41O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOmJldmVsO3N0cm9rZS1taXRlcmxpbWl0OjQ7c3Ryb2tlLWRhc2hhcnJheToyNC45NzE1LCAxNC45ODI5O3N0cm9rZS1kYXNob2Zmc2V0OjA7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxMzQuOCkiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoNjciCiAgICAgICAgIGQ9Im0gMi42OTUxNjQxLDEuMzI0ODAwMyBjIC0wLjg5MDYyNSwtMC43NjE3MTg3NCAtMS40MDYyNSwtMi4yMDMxMjQ5OSAtMS40MDYyNSwtMy43NSAwLC0xLjU0Njg3NSAwLjUxNTYyNSwtMyAxLjQwNjI1LC0zLjc1IEwgMi41NDI4MjAzLC02LjM4NjEzNzIgYyAtMS4zMjQyMTg3LDAuOTAyMzQzOCAtMS45MTAxNTYyNCwyLjMzMjAzMTMgLTEuOTEwMTU2MjQsMy45NDkyMTg4IDAsMS42Mjg5MDYyMSAwLjU4NTkzNzU0LDMuMDgyMDMxMjEgMS45MTAxNTYyNCwzLjk2MDkzNzUgeiBtIDMuODkzNTU0NiwtMS42NzU3ODEyNCAtMC4wOTM3NSwtMC4yMzQzNzUgYyAtMC4wOTM3NSwwLjA1ODU5MzggLTAuMjIyNjU2MiwwLjEwNTQ2ODc1IC0wLjMyODEyNSwwLjEwNTQ2ODc1IC0wLjE1MjM0MzcsMCAtMC4zMTY0MDYyLC0wLjE0MDYyNSAtMC4zMTY0MDYyLC0wLjU1MDc4MTIxIHYgLTEuNjY0MDYyNSBjIDAsLTAuNDY4NzUgLTAuMDgyMDMxLC0wLjg0Mzc1IC0wLjM5ODQzNzUsLTEuMTAxNTYyNSAtMC4xOTkyMTg4LC0wLjE2NDA2MjUgLTAuNDY4NzUsLTAuMjQ2MDkzOCAtMC43MzgyODEzLC0wLjI0NjA5MzggLTAuNTE1NjI1LDAuMTA1NDY4OCAtMS4xMDE1NjI1LDAuNDU3MDMxMyAtMS4zNDc2NTYyLDAuNjMyODEyNSAtMC4xNzU3ODEzLDAuMTI4OTA2MyAtMC4yOTI5Njg4LDAuMjIyNjU2MyAtMC4yOTI5Njg4LDAuMzYzMjgxMyAwLDAuMTk5MjE4NyAwLjIzNDM3NSwwLjM4NjcxODcgMC4zOTg0Mzc1LDAuMzg2NzE4NyAwLjEyODkwNjMsMCAwLjIyMjY1NjMsLTAuMDcwMzEyIDAuMjU3ODEyNSwtMC4yMTA5Mzc1IDAuMDcwMzEyLC0wLjI4MTI1IDAuMTUyMzQzOCwtMC40ODA0Njg3IDAuMjY5NTMxMywtMC41OTc2NTYyIDAuMDkzNzUsLTAuMTA1NDY4OCAwLjIyMjY1NjIsLTAuMTc1NzgxMyAwLjQxMDE1NjIsLTAuMTc1NzgxMyAwLjQ0NTMxMjUsMCAwLjc1LDAuMzYzMjgxMyAwLjc1LDEuMDE5NTMxMyB2IDAuMTY0MDYyNSBDIDQuOTU5ODEyNSwtMi4zMDgwMTIyIDQuMzAzNTYyNSwtMi4wNjE5MTg0IDMuNzY0NSwtMS44ODYxMzcyIGMgLTAuNDkyMTg3NSwwLjE3NTc4MTMgLTAuNzI2NTYyNSwwLjQ1NzAzMTMgLTAuNzI2NTYyNSwwLjkwMjM0Mzc2IDAsMC41NjI1IDAuNDQ1MzEyNSwxLjA4OTg0Mzc1IDEuMDc4MTI1LDEuMDg5ODQzNzUgMC4yNjk1MzEyLDAgMC43MDMxMjUsLTAuMzI4MTI1IDEuMDY2NDA2MiwtMC41NzQyMTg3NSAwLjA0Njg3NSwwLjE1MjM0Mzc1IDAuMDkzNzUsMC4yODEyNSAwLjIxMDkzNzUsMC40MTAxNTYyNSAwLjEwNTQ2ODgsMC4wODIwMzEyNSAwLjI5Mjk2ODgsMC4xNjQwNjI1IDAuNDIxODc1LDAuMTY0MDYyNSB6IE0gNS4xNTkwMzEyLC0wLjc2MTEzNzE5IGMgLTAuMTY0MDYyNSwwLjE2NDA2MjUgLTAuNDgwNDY4NywwLjMxNjQwNjI1IC0wLjcxNDg0MzcsMC4zMjgxMjUgLTAuMjgxMjUsMCAtMC42NDQ1MzEzLC0wLjIyMjY1NjI1IC0wLjY0NDUzMTMsLTAuNjkxNDA2MjEgMCwtMC4zMjgxMjUgMC4xOTkyMTg4LC0wLjQ5MjE4NzUgMC41NTA3ODEzLC0wLjY1NjI1IDAuMTg3NSwtMC4wOTM3NSAwLjYyMTA5MzcsLTAuMjgxMjUgMC44MDg1OTM3LC0wLjM3NSB6IE0gNi43OTM3OTY5LC02LjE3NTE5OTcgYyAwLjg5MDYyNSwwLjczODI4MTMgMS40MTc5Njg3LDIuMjAzMTI1IDEuNDE3OTY4NywzLjc1IDAsMS41NDY4NzUwMSAtMC41MDM5MDYyLDIuOTg4MjgxMjYgLTEuNDE3OTY4NywzLjc1IGwgMC4xNjQwNjI1LDAuMTk5MjE4OCBjIDEuMzQ3NjU2MiwtMC45MTQwNjI1NCAxLjg5ODQzNzUsLTIuMzMyMDMxMjkgMS44OTg0Mzc1LC0zLjk0OTIxODggMCwtMS42Mjg5MDYyIC0wLjU1MDc4MTMsLTMuMDU4NTkzNyAtMS44OTg0Mzc1LC0zLjk2MDkzNzUgeiBtIDE1OS45MjU3ODMxLDcuNSBjIC0wLjg5MDYzLC0wLjc2MTcxODc0IC0xLjQwNjI1LC0yLjIwMzEyNDk5IC0xLjQwNjI1LC0zLjc1IDAsLTEuNTQ2ODc1IDAuNTE1NjIsLTMgMS40MDYyNSwtMy43NSBsIC0wLjE1MjM1LC0wLjIxMDkzNzUgYyAtMS4zMjQyMSwwLjkwMjM0MzggLTEuOTEwMTUsMi4zMzIwMzEzIC0xLjkxMDE1LDMuOTQ5MjE4OCAwLDEuNjI4OTA2MjEgMC41ODU5NCwzLjA4MjAzMTIxIDEuOTEwMTUsMy45NjA5Mzc1IHogbSAyLjAxMjY5LC00Ljk1NzAzMTIgdiAtMi43NzczNDM4IGMgLTAuMzM5ODQsMC4xMTcxODc1IC0wLjg5MDYyLDAuMjU3ODEyNSAtMS4zMTI1LDAuMzE2NDA2MyB2IDAuMjEwOTM3NSBjIDAuNTg1OTQsMC4wNDY4NzUgMC41OTc2NiwwLjEwNTQ2ODcgMC41OTc2NiwwLjY2Nzk2ODcgdiA1LjAwMzkwNjI2IGMgMC40OTIxOSwwLjIzNDM3NSAwLjk0OTIyLDAuMzE2NDA2MjUgMS4zMjQyMiwwLjMxNjQwNjI1IDEuMjA3MDMsMCAyLjI2MTcyLC0wLjkzNzUgMi4yNjE3MiwtMi4yNjE3MTg3MSAwLC0xLjA1NDY4NzUgLTAuODA4NiwtMS44ODY3MTg4IC0xLjc4MTI1LC0xLjg4NjcxODggLTAuMDkzNywwIC0wLjIyMjY2LDAuMDIzNDM3IC0wLjM2MzI4LDAuMDkzNzUgeiBtIDAsMC4yNjk1MzEyIGMgMC4xNjQwNywtMC4xMDU0Njg3IDAuNDQ1MzIsLTAuMTc1NzgxMiAwLjcwMzEzLC0wLjE3NTc4MTIgMC43MzgyOCwwIDEuMzcxMDksMC41OTc2NTYyIDEuMzcxMDksMS42MTcxODc1IDAsMS4wNTQ2ODc0NiAtMC40ODA0NywxLjY4NzQ5OTk2IC0xLjIxODc1LDEuNjg3NDk5OTYgLTAuNDgwNDcsLTAuMDExNzE4OCAtMC43NSwtMC4zMjgxMjUgLTAuODA4NTksLTAuNTAzOTA2MjUgLTAuMDM1MiwtMC4wODIwMzEzIC0wLjA0NjksLTAuMTc1NzgxMjUgLTAuMDQ2OSwtMC4zMDQ2ODc1MSB6IG0gMy4xNjQwNywtMi44MTI1IGMgMC44OTA2MiwwLjczODI4MTMgMS40MTc5NiwyLjIwMzEyNSAxLjQxNzk2LDMuNzUgMCwxLjU0Njg3NTAxIC0wLjUwMzksMi45ODgyODEyNiAtMS40MTc5NiwzLjc1IGwgMC4xNjQwNiwwLjE5OTIxODggYyAxLjM0NzY1LC0wLjkxNDA2MjU0IDEuODk4NDQsLTIuMzMyMDMxMjkgMS44OTg0NCwtMy45NDkyMTg4IDAsLTEuNjI4OTA2MiAtMC41NTA3OSwtMy4wNTg1OTM3IC0xLjg5ODQ0LC0zLjk2MDkzNzUgeiBtIDAsMCIKICAgICAgICAgc3R5bGU9ImZpbGw6IzIzMWYyMDtmaWxsLW9wYWNpdHk6MTtmaWxsLXJ1bGU6bm9uemVybztzdHJva2U6bm9uZSIKICAgICAgICAgYXJpYS1sYWJlbD0iKGEpKGIpIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgxLjMzMzMzMzMsMCwwLDEuMzMzMzMzMyw1Ny43MzA2NjcsMTMwLjQ3OTY5KSIgLz4KICAgIDwvZz4KICA8L2c+Cjwvc3ZnPgo=" alt="PBRT 图 7.3：左图是一个简单场景和它的包围盒（虚线为图元包围盒、实线为分组包围盒和整场景包围盒）；右图是对应的 BVH 树，根节点罩住整个场景，两个子节点分别罩住一组图元和那个细长三角形" style="width:620px">
+<figcaption>图源：Pharr, Jakob, Humphreys《Physically Based Rendering》第 4 版第 7.3 节，图 7.3 “Bounding Volume Hierarchy for a Simple Scene”，pbr-book.org，CC BY-NC-ND 4.0 <span class="cite"><a href="#ref-pbrt">[4]</a></span>。<b>左：场景与包围盒；右：对应的 BVH 树。</b>图元只存在叶子节点里，每个内部节点存一个能罩住所有后代的盒子。光线遍历时，一旦没碰到某个节点的盒子，它下面整棵子树就一起被跳过——这就是“先排除一大片”。</figcaption>
+</figure>
+
+<div class="adv"><span class="adv-label">进阶</span>
+<p>衡量“切得好不好”的标准叫 <b>SAH（Surface Area Heuristic，表面积启发式）</b>。它的直觉是：一个盒子的表面积越大，光线“有机会”碰它的概率就越大，测试它的代价就越高。SAH 估计一次切分的期望代价：</p>
+<div class="eq"><math display="block">
+<mi>C</mi><mo>=</mo><msub><mi>C</mi><mi>box</mi></msub><mo>+</mo>
+<mfrac><mrow><msub><mi>S</mi><mi>L</mi></msub></mrow><mrow><msub><mi>S</mi><mi>parent</mi></msub></mrow></mfrac>
+<mo>·</mo><msub><mi>N</mi><mi>L</mi></msub>
+<mo>+</mo>
+<mfrac><mrow><msub><mi>S</mi><mi>R</mi></msub></mrow><mrow><msub><mi>S</mi><mi>parent</mi></msub></mrow></mfrac>
+<mo>·</mo><msub><mi>N</mi><mi>R</mi></msub>
+</math>
+<div class="eq-legend">
+<span><b>C<sub>box</sub></b>：测试父盒子的固定代价</span>
+<span><b>S<sub>L</sub>、S<sub>R</sub></b>：左右子盒子表面积，<b>S<sub>parent</sub></b>：父盒子表面积</span>
+<span><b>N<sub>L</sub>、N<sub>R</sub></b>：左右子盒子里的三角形数</span>
+<span>后两项：光线穿过父盒子后，按表面积比例进入左右子盒子的期望三角形测试数</span>
+</div></div>
+
+<div class="fx"><div class="t">公式拆解：SAH 期望代价 C = C<sub>box</sub> + (S<sub>L</sub>/S<sub>parent</sub>)·N<sub>L</sub> + (S<sub>R</sub>/S<sub>parent</sub>)·N<sub>R</sub></div>
+<p class="q"><b>它在回答什么问题：</b>建 BVH 时要把一堆三角形切成左右两堆，<b>切在哪里最好？</b>“好”的标准是：一条随机光线走过这个节点，平均要花多少测试代价。SAH 用“表面积”估计“光线有多大概率会撞进一个盒子”，从而算出每种切法的期望代价，选最小的。</p>
+<div class="fs"><span class="n">1</span>逐项读</div>
+<table class="sym"><tr><th>符号</th><th>读作</th><th>是什么</th><th>备注</th></tr>
+<tr><td>C<sub>box</sub></td><td>C-box</td><td>测试一次“光线和父盒子求交”的固定代价</td><td>常数，通常记 1</td></tr>
+<tr><td>S<sub>parent</sub>, S<sub>L</sub>, S<sub>R</sub></td><td>S</td><td>父盒子、左子盒子、右子盒子的<b>表面积</b>（AABB 的六个面之和）</td><td>越大的盒子越容易被光线撞到</td></tr>
+<tr><td>S<sub>L</sub>/S<sub>parent</sub></td><td>—</td><td>光线已经撞进父盒子的前提下，<b>继续撞进左子盒子的概率</b>。这就是“表面积启发式”的核心假设：概率 ∝ 表面积</td><td>0 ～ 1</td></tr>
+<tr><td>N<sub>L</sub>, N<sub>R</sub></td><td>N</td><td>左、右子盒子里的三角形个数</td><td>撞进去之后每个都要测一次</td></tr>
+<tr><td>C</td><td>C</td><td>期望代价：固定代价 + 左边期望测试数 + 右边期望测试数</td><td>越小越好</td></tr>
+</table>
+<div class="fs"><span class="n">2</span>怎么来的：期望 = 概率 × 代价</div>
+<div class="deriv">
+<span class="st">一条光线穿过父盒子后，有可能进左子盒子，也有可能进右子盒子。<span class="ar">→</span>进哪个，取决于几何形状，但大致和表面积成正比（盒子越大，“靶子”越大）。</span>
+<span class="st">用表面积估概率：P(进左) ≈ S<sub>L</sub>/S<sub>parent</sub>，P(进右) ≈ S<sub>R</sub>/S<sub>parent</sub>。<span class="ar">→</span>注意两者之和 ≥ 1，因为子盒子可能重叠。</span>
+<span class="st">进了左子盒子之后，要测里面 N<sub>L</sub> 个三角形，代价 N<sub>L</sub>。所以左边的期望代价 = P(进左) × N<sub>L</sub>。<span class="ar">→</span>右边同理。再加上父盒子本身的测试代价 C<sub>box</sub>，就是 C。</span>
+<span class="why">“启发式”的意思是：这不是精确的最优，只是用表面积当代理指标。但对于真实场景的三角形分布，它和真实遍历代价的相关性很强，所以 PLOC、SBVH 等几乎所有 BVH 构建算法都以 SAH 为目标函数。</span>
+</div>
+<div class="fs"><span class="n">3</span>代入数字算一遍</div>
+<div class="calc">
+<b>设置：</b>父盒子 4×2×2（表面积 = 2×(4×2 + 4×2 + 2×2) = 40），里面 8 个三角形，C<sub>box</sub> = 1。沿长边（x 轴）切一刀，有两种候选：<br>
+<b>候选 A · 切在正中间：</b>左 2×2×2（S = 24），右 2×2×2（S = 24）。三角形也刚好一边 4 个。<br>
+C = 1 + (24/40)×4 + (24/40)×4 = 1 + 2.4 + 2.4 = <span class="res">5.8</span><br>
+<b>候选 B · 切在 1/4 处，但三角形分布不均：</b>左 1×2×2（S = 16）只有 1 个三角形，右 3×2×2（S = 32）有 7 个。<br>
+C = 1 + (16/40)×1 + (32/40)×7 = 1 + 0.4 + 5.6 = <span class="res">7.0</span><br>
+<b>候选 B′ · 同样切在 1/4 处，但三角形反过来分布：</b>左 7 个，右 1 个。<br>
+C = 1 + (16/40)×7 + (32/40)×1 = 1 + 2.8 + 0.8 = <span class="res">4.6</span><br>
+<span class="hint">B 和 B′ 切的位置一样，只是三角形在哪边不同，代价却差 7.0 vs 4.6。<b>规律：三角形多的那一半，要给它小的表面积</b>——因为“表面积 × 三角形数”是乘积，小盒子装多数、大盒子装少数，乘积更小。A（5.8）居中，B′（4.6）最好。构建时枚举十几个候选位置，取 C 最小的那个。</span>
+</div>
+<div class="fs"><span class="n">4</span>容易卡住的地方</div>
+<div class="qa">
+<p><b>为什么用表面积而不是体积？</b>因为光线是“穿过”盒子的，撞到的概率和盒子的投影面积有关，而一个凸体从随机方向看的平均投影面积正好正比于表面积（柯西公式）。体积大的盒子如果很扁，表面积不一定大，光线也不容易撞到。</p>
+<p><b>构建时代价怎么算？</b>精确枚举所有切分位置太慢（O(N²)）。工程上用<b>分桶</b>：沿轴切成几十个等宽的桶，三角形按重心落到桶里，只枚举桶边界作为候选切分点，SAH 用桶内三角形数和桶的包围盒估算。这就是 PLOC / LBVH 等算法的基础。</p>
+</div>
+</div>
+
+<p>构建时枚举若干候选切分（沿 x/y/z 轴的不同位置），选 SAH 最小的那个。SAH 不是最优解，但工程上足够好，而且可以近似计算，所以离线构建和在线 Refit 都用它。</p>
+
+<figure>
+<img src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiIHN0YW5kYWxvbmU9Im5vIj8+CjwhLS0gQ3JlYXRlZCB3aXRoIElua3NjYXBlIChodHRwOi8vd3d3Lmlua3NjYXBlLm9yZy8pIC0tPgoKPHN2ZwogICB2ZXJzaW9uPSIxLjEiCiAgIGlkPSJzdmcxIgogICB3aWR0aD0iMjYyLjgxMzMyIgogICBoZWlnaHQ9IjE2MS4zODY2NyIKICAgdmlld0JveD0iMCAwIDI2Mi44MTMzMiAxNjEuMzg2NjciCiAgIHNvZGlwb2RpOmRvY25hbWU9InBoYTA3ZjA3LmVwcyIKICAgeG1sbnM6aW5rc2NhcGU9Imh0dHA6Ly93d3cuaW5rc2NhcGUub3JnL25hbWVzcGFjZXMvaW5rc2NhcGUiCiAgIHhtbG5zOnNvZGlwb2RpPSJodHRwOi8vc29kaXBvZGkuc291cmNlZm9yZ2UubmV0L0RURC9zb2RpcG9kaS0wLmR0ZCIKICAgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIgogICB4bWxuczpzdmc9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8ZGVmcwogICAgIGlkPSJkZWZzMSIgLz4KICA8c29kaXBvZGk6bmFtZWR2aWV3CiAgICAgaWQ9Im5hbWVkdmlldzEiCiAgICAgcGFnZWNvbG9yPSIjZmZmZmZmIgogICAgIGJvcmRlcmNvbG9yPSIjMDAwMDAwIgogICAgIGJvcmRlcm9wYWNpdHk9IjAuMjUiCiAgICAgaW5rc2NhcGU6c2hvd3BhZ2VzaGFkb3c9IjIiCiAgICAgaW5rc2NhcGU6cGFnZW9wYWNpdHk9IjAuMCIKICAgICBpbmtzY2FwZTpwYWdlY2hlY2tlcmJvYXJkPSIwIgogICAgIGlua3NjYXBlOmRlc2tjb2xvcj0iI2QxZDFkMSI+CiAgICA8aW5rc2NhcGU6cGFnZQogICAgICAgeD0iMCIKICAgICAgIHk9IjAiCiAgICAgICBpbmtzY2FwZTpsYWJlbD0iMSIKICAgICAgIGlkPSJwYWdlMSIKICAgICAgIHdpZHRoPSIyNjIuODEzMzIiCiAgICAgICBoZWlnaHQ9IjE2MS4zODY2NyIKICAgICAgIG1hcmdpbj0iMCIKICAgICAgIGJsZWVkPSIwIiAvPgogIDwvc29kaXBvZGk6bmFtZWR2aWV3PgogIDxnCiAgICAgaWQ9ImcxIgogICAgIGlua3NjYXBlOmdyb3VwbW9kZT0ibGF5ZXIiCiAgICAgaW5rc2NhcGU6bGFiZWw9IjEiPgogICAgPGcKICAgICAgIGlkPSJncm91cC1SNSI+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMiIKICAgICAgICAgZD0ibSAxODY3Ljk5LDQ1Mi41MzEgaCAtMTM4LjUyIHYgODMuMzY3IGggMTM4LjUyIHoiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTYxLjM4NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgzIgogICAgICAgICBkPSJtIDE3NzguNzMsNDk0LjgxNiBjIDAsMTEuMDM5IDguOTYsMjAgMjAsMjAgMTEuMDUsMCAyMCwtOC45NjEgMjAsLTIwIDAsLTExLjA0NiAtOC45NSwtMjAgLTIwLC0yMCAtMTEuMDQsMCAtMjAsOC45NTQgLTIwLDIwIgogICAgICAgICBzdHlsZT0iZmlsbDojMjMxZjIwO2ZpbGwtb3BhY2l0eToxO2ZpbGwtcnVsZTpub256ZXJvO3N0cm9rZTpub25lIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoNCIKICAgICAgICAgZD0ibSAxNjIwLjc4LDY0Ny45NDkgaCAtNTUwLjI3IHYgMzY5LjY5MSBoIDU1MC4yNyB6IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoNSIKICAgICAgICAgZD0ibSAxMzI1LjY0LDgzNC4xMDIgYyAwLDExLjAzOSA4Ljk2LDIwIDIwLDIwIDExLjA0LDAgMjAsLTguOTYxIDIwLC0yMCAwLC0xMS4wNDMgLTguOTYsLTIwIC0yMCwtMjAgLTExLjA0LDAgLTIwLDguOTU3IC0yMCwyMCIKICAgICAgICAgc3R5bGU9ImZpbGw6IzIzMWYyMDtmaWxsLW9wYWNpdHk6MTtmaWxsLXJ1bGU6bm9uemVybztzdHJva2U6bm9uZSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxNjEuMzg2NjcpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDYiCiAgICAgICAgIGQ9Ik0gMzE0LjkxOCw3MDIuMDcgSCAzNy41MDM5IFYgOTczLjE5NSBIIDMxNC45MTggWiIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5Om5vbmU7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxNjEuMzg2NjcpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDciCiAgICAgICAgIGQ9Im0gMTU2LjIxMSw4MzUuMTA5IGMgMCwxMS4wNDMgOC45NTMsMjAgMjAsMjAgMTEuMDQ3LDAgMjAsLTguOTU3IDIwLC0yMCAwLC0xMS4wNDYgLTguOTUzLC0yMCAtMjAsLTIwIC0xMS4wNDcsMCAtMjAsOC45NTQgLTIwLDIwIgogICAgICAgICBzdHlsZT0iZmlsbDojMjMxZjIwO2ZpbGwtb3BhY2l0eToxO2ZpbGwtcnVsZTpub256ZXJvO3N0cm9rZTpub25lIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoOCIKICAgICAgICAgZD0ibSA3MTEuMDIsNDUxLjczOCBoIC0zNzIuNSB2IDEzNSBoIDM3Mi41IHoiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTYxLjM4NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg5IgogICAgICAgICBkPSJtIDUwNC43Nyw1MTkuODM2IGMgMCwxMS4wMzkgOC45NTcsMjAgMjAsMjAgMTEuMDQ2LDAgMjAsLTguOTYxIDIwLC0yMCAwLC0xMS4wNDcgLTguOTU0LC0yMCAtMjAsLTIwIC0xMS4wNDMsMCAtMjAsOC45NTMgLTIwLDIwIgogICAgICAgICBzdHlsZT0iZmlsbDojMjMxZjIwO2ZpbGwtb3BhY2l0eToxO2ZpbGwtcnVsZTpub256ZXJvO3N0cm9rZTpub25lIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMTAiCiAgICAgICAgIGQ9Ik0gMTE3My4xMSwxNjYuMDIgSCA5MTAuMzcxIHYgMzM3LjgwOCBoIDI2Mi43MzkgeiIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5Om5vbmU7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxNjEuMzg2NjcpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDExIgogICAgICAgICBkPSJtIDEwMjEuNzQsMzM1LjUyIGMgMCwxMS4wNDMgOC45NSwyMCAyMCwyMCAxMS4wNCwwIDIwLC04Ljk1NyAyMCwtMjAgMCwtMTEuMDQzIC04Ljk2LC0yMCAtMjAsLTIwIC0xMS4wNSwwIC0yMCw4Ljk1NyAtMjAsMjAiCiAgICAgICAgIHN0eWxlPSJmaWxsOiMyMzFmMjA7ZmlsbC1vcGFjaXR5OjE7ZmlsbC1ydWxlOm5vbnplcm87c3Ryb2tlOm5vbmUiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTYxLjM4NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgxMiIKICAgICAgICAgZD0iTSA5NTcuODEzLDI2My40OTYgSCA1ODUuMzE2IHYgMTM1IGggMzcyLjQ5NyB6IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMTMiCiAgICAgICAgIGQ9Im0gNzUxLjU2NiwzMzEuNTk0IGMgMCwxMS4wNDMgOC45NTcsMjAgMjAsMjAgMTEuMDQ3LDAgMjAsLTguOTU3IDIwLC0yMCAwLC0xMS4wNDMgLTguOTUzLC0yMCAtMjAsLTIwIC0xMS4wNDMsMCAtMjAsOC45NTcgLTIwLDIwIgogICAgICAgICBzdHlsZT0iZmlsbDojMjMxZjIwO2ZpbGwtb3BhY2l0eToxO2ZpbGwtcnVsZTpub256ZXJvO3N0cm9rZTpub25lIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMTQiCiAgICAgICAgIGQ9Ik0gMCwzLjQ2MDk0IEggMTk3MS4xIgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMTUiCiAgICAgICAgIGQ9Im0gMTc5OC43Myw0OTUuNDg4IHYgLTEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTYxLjM4NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgxNiIKICAgICAgICAgZD0iTSAxNzk4LjczLDQ2Ny42NzYgViAyNi4yMzA1IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6MjUuNTE3MywgMTUuMzEwNDtzdHJva2UtZGFzaG9mZnNldDowO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTYxLjM4NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgxNyIKICAgICAgICAgZD0iTSAxNzk4LjczLDE4LjU3MDMgViA2LjA3MDMxIgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMTgiCiAgICAgICAgIGQ9Im0gMTc2LjIxMSw4MzguMzkxIHYgLTEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTYxLjM4NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgxOSIKICAgICAgICAgZD0iTSAxNzYuMjExLDgxMS4wMzEgViAyNi4wMTE3IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6MjQuNzY0MiwgMTQuODU4NTtzdHJva2UtZGFzaG9mZnNldDowO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTYxLjM4NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgyMCIKICAgICAgICAgZD0iTSAxNzYuMjExLDE4LjU3MDMgViA2LjA3MDMxIgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMjEiCiAgICAgICAgIGQ9Ik0gMTUyMi44MywxMjA5LjI2IFYgNC40Njg3NSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5Om5vbmU7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxNjEuMzg2NjcpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDIyIgogICAgICAgICBkPSJNIDEyNTYuNTcsMTIxMC40NCBWIDUuNjQ4NDQiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTYxLjM4NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgyMyIKICAgICAgICAgZD0iTSA5ODUuMzgzLDEyMDcuMzQgViAyLjUzOTA2IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMjQiCiAgICAgICAgIGQ9Ik0gNzE4Ljg0LDEyMTAuNDQgViA1LjY0ODQ0IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMjUiCiAgICAgICAgIGQ9Ik0gNDQ2LjA5NCwxMjA4Ljg5IFYgNC4wODk4NCIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5Om5vbmU7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxNjEuMzg2NjcpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDI2IgogICAgICAgICBkPSJtIDUyNC43Nyw1MTguNzUgdiAtMTIuNSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5Om5vbmU7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxNjEuMzg2NjcpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDI3IgogICAgICAgICBkPSJNIDUyNC43Nyw0OTEuMzcxIFYgMjIuNzE4OCIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5OjI0Ljc5NjgsIDE0Ljg3ODE7c3Ryb2tlLWRhc2hvZmZzZXQ6MDtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMjgiCiAgICAgICAgIGQ9Ik0gNTI0Ljc3LDE1LjI2OTUgViAyLjc2OTUzIgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMjkiCiAgICAgICAgIGQ9Im0gNzcxLjU2NiwzMzIuODkxIHYgLTEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTYxLjM4NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgzMCIKICAgICAgICAgZD0iTSA3NzEuNTY2LDMwNC45NDUgViAyNC4zNzg5IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6MjUuNzM5OSwgMTUuNDQzOTtzdHJva2UtZGFzaG9mZnNldDowO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTYxLjM4NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgzMSIKICAgICAgICAgZD0iTSA3NzEuNTY2LDE2LjY2MDIgViA0LjE2MDE2IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMzIiCiAgICAgICAgIGQ9Im0gMTA0MS43NCwzMzQuMjc3IHYgLTEyLjUiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTYxLjM4NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgzMyIKICAgICAgICAgZD0iTSAxMDQxLjc0LDMwNi4wNTEgViAyMC4zNTk0IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6MjYuMjA5OSwgMTUuNzI2O3N0cm9rZS1kYXNob2Zmc2V0OjA7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxNjEuMzg2NjcpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDM0IgogICAgICAgICBkPSJNIDEwNDEuNzQsMTIuNSBWIDAiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsMTYxLjM4NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgzNSIKICAgICAgICAgZD0iTSAxMzQ1LjY0LDgzNSBWIDgyMi41IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMzYiCiAgICAgICAgIGQ9Ik0gMTM0NS42NCw4MDcuNjE3IFYgMjEuMzI4MSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5OjI0LjgwNDEsIDE0Ljg4MjU7c3Ryb2tlLWRhc2hvZmZzZXQ6MDtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDE2MS4zODY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMzciCiAgICAgICAgIGQ9Ik0gMTM0NS42NCwxMy44OTA2IFYgMS4zOTA2MyIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5Om5vbmU7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCwxNjEuMzg2NjcpIiAvPgogICAgPC9nPgogIDwvZz4KPC9zdmc+Cg==" alt="PBRT 图 7.7：一堆图元按质心位置排在一根轴上，候选切分平面把图元分成左右两组，各自形成包围盒" style="width:620px">
+<figcaption>图源：同上，图 7.7 “Choosing a Splitting Plane with the Surface Area Heuristic for BVHs” <span class="cite"><a href="#ref-pbrt">[4]</a></span>。<b>SAH 在挑哪一刀切得最好。</b>每个点代表一个图元的质心，竖线是候选切分位置；切一刀后左右两组的包围盒表面积越小、两边图元数越均衡，这一刀的期望遍历代价就越低。构建时枚举这些候选位置，选代价最小的。</figcaption>
+</figure>
+</div>
+
+<p><b>遍历</b>（光线进来后怎么走）是一个栈式过程：</p>
+<ol>
+<li>把根盒子压栈。</li>
+<li>弹出一个盒子，和光线求交。没碰到 → 丢弃；碰到 → 记下当前最近命中距离 t<sub>min</sub>。</li>
+<li>如果是内部节点，把两个子盒子压栈（可以用 t<sub>min</sub> 剪掉“最近命中之后”的子盒子）。</li>
+<li>如果是叶子，对里面的每个三角形做精确求交，更新最近命中。</li>
+<li>栈空了，t<sub>min</sub> 处就是这条光线的第一个命中。</li>
+</ol>
+<p>关键优化是<b>用当前最近命中 t<sub>min</sub> 做剪枝</b>：一旦某条光线已经命中了距离 5 的三角形，那么任何“最近命中都在 5 之后”的盒子都不用再钻了。命中越早，剪枝越狠。</p>
+
+<h3 id="s2-2">2.2 两级结构：BLAS 与 TLAS</h3>
+<p>实际 API（Vulkan、DXR）把加速结构分成两级，这是理解硬件光追内存和更新成本的关键：</p>
+<div class="tw"><table>
+<tr><th style="width:16%">级别</th><th>全称</th><th>装什么</th><th>什么时候变</th></tr>
+<tr><td><b>BLAS</b></td><td>Bottom-Level AS（底层加速结构）</td><td>一个网格的<b>三角形</b>（局部坐标）</td><td>网格几何不变就不变；骨骼动画、形变网格每帧变</td></tr>
+<tr><td><b>TLAS</b></td><td>Top-Level AS（顶层加速结构）</td><td>场景里所有实例的<b>变换矩阵</b>（每个实例指向一个 BLAS）</td><td>实例移动、增删时变</td></tr>
+</table></div>
+<p>这个分级的妙处在于<b>把“几何”和“摆放”解耦</b>：同一个网格（比如一棵树）只建一次 BLAS，场景里放 1000 棵，就在 TLAS 里放 1000 个实例，每个实例带一个“平移+旋转+缩放”矩阵。光线先走 TLAS 找到命中的实例，再用该实例的逆矩阵把光线变换到局部空间，走 BLAS 找到具体三角形。这样“大量重复物体”的内存和构建成本被摊薄了。</p>
+
+<h3 id="s2-3">2.3 构建与更新：Build vs Refit</h3>
+<p>加速结构不是免费的，它要占显存、要花时间构建。这里有两个关键操作：</p>
+<div class="tw"><table>
+<tr><th style="width:18%">操作</th><th>做什么</th><th>成本</th><th>什么时候用</th></tr>
+<tr><td><b>Build（全量构建）</b></td><td>从三角形/实例列表重新算出一棵最优的树</td><td>高：要读全部几何、做 SAH 切分</td><td>场景加载、几何大改</td></tr>
+<tr><td><b>Refit（重拟合）</b></td><td>树的结构不变，只重新算每个盒子的 AABB 让它罩住新位置</td><td>低：只更新盒子，不重切</td><td>物体平移/旋转但网格不变</td></tr>
+</table></div>
+<p>理解 Build 和 Refit 的区别，就理解了硬件光追的<b>动态性成本模型</b>：</p>
+<ul>
+<li><b>静态场景</b>：Build 一次，之后几乎零成本。这是最便宜的情况。</li>
+<li><b>刚体移动</b>（车、角色整体平移旋转）：网格没变，只改 TLAS 里的实例矩阵，<b>Refit TLAS</b> 即可，很便宜。</li>
+<li><b>形变 / 骨骼动画</b>（角色摆臂、布料）：网格顶点每帧在变，BLAS 必须<b>每帧重新 Build</b>，这是硬件光追里最贵的部分。所以很多游戏对角色用“代理网格”（一个简化的、低频变形的代理）来建 BLAS，而不是用高精度蒙皮网格。</li>
+</ul>
+
+<h3 id="s2-4">2.4 压缩与内存</h3>
+<p>加速结构是<b>额外</b>的显存开销，和原始几何并存。经验上，一个网格的 BLAS 大小约为其三角形数据的 1～3 倍（取决于压缩和三角形密度）；TLAS 则和实例数成正比。移动端显存紧张，这是硬件光追在手机上要算的一笔账。Vulkan 和 DXR 都提供了压缩选项（比如把 AABB 用 16 位定点数存），用一点精度换显存。</p>
+
+<figure>
+<img src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiIHN0YW5kYWxvbmU9Im5vIj8+CjwhLS0gQ3JlYXRlZCB3aXRoIElua3NjYXBlIChodHRwOi8vd3d3Lmlua3NjYXBlLm9yZy8pIC0tPgoKPHN2ZwogICB2ZXJzaW9uPSIxLjEiCiAgIGlkPSJzdmcxIgogICB3aWR0aD0iMTg2LjYxMzMzIgogICBoZWlnaHQ9Ijc4LjUwNjY2OCIKICAgdmlld0JveD0iMCAwIDE4Ni42MTMzMyA3OC41MDY2NjgiCiAgIHNvZGlwb2RpOmRvY25hbWU9InBoYTA3ZjExLmVwcyIKICAgeG1sbnM6aW5rc2NhcGU9Imh0dHA6Ly93d3cuaW5rc2NhcGUub3JnL25hbWVzcGFjZXMvaW5rc2NhcGUiCiAgIHhtbG5zOnNvZGlwb2RpPSJodHRwOi8vc29kaXBvZGkuc291cmNlZm9yZ2UubmV0L0RURC9zb2RpcG9kaS0wLmR0ZCIKICAgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIgogICB4bWxuczpzdmc9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8ZGVmcwogICAgIGlkPSJkZWZzMSIgLz4KICA8c29kaXBvZGk6bmFtZWR2aWV3CiAgICAgaWQ9Im5hbWVkdmlldzEiCiAgICAgcGFnZWNvbG9yPSIjZmZmZmZmIgogICAgIGJvcmRlcmNvbG9yPSIjMDAwMDAwIgogICAgIGJvcmRlcm9wYWNpdHk9IjAuMjUiCiAgICAgaW5rc2NhcGU6c2hvd3BhZ2VzaGFkb3c9IjIiCiAgICAgaW5rc2NhcGU6cGFnZW9wYWNpdHk9IjAuMCIKICAgICBpbmtzY2FwZTpwYWdlY2hlY2tlcmJvYXJkPSIwIgogICAgIGlua3NjYXBlOmRlc2tjb2xvcj0iI2QxZDFkMSI+CiAgICA8aW5rc2NhcGU6cGFnZQogICAgICAgeD0iMCIKICAgICAgIHk9IjAiCiAgICAgICBpbmtzY2FwZTpsYWJlbD0iMSIKICAgICAgIGlkPSJwYWdlMSIKICAgICAgIHdpZHRoPSIxODYuNjEzMzMiCiAgICAgICBoZWlnaHQ9Ijc4LjUwNjY2OCIKICAgICAgIG1hcmdpbj0iMCIKICAgICAgIGJsZWVkPSIwIiAvPgogIDwvc29kaXBvZGk6bmFtZWR2aWV3PgogIDxnCiAgICAgaWQ9ImcxIgogICAgIGlua3NjYXBlOmdyb3VwbW9kZT0ibGF5ZXIiCiAgICAgaW5rc2NhcGU6bGFiZWw9IjEiPgogICAgPGcKICAgICAgIGlkPSJncm91cC1SNSI+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMiIKICAgICAgICAgZD0iTSA0MDcuNjA1LDQ1MS4yNTggSCAyNzIuNTk4IHYgMTM1LjAxOSBoIDEzNS4wMDcgeiIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5Om5vbmU7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCw3OC41MDY2NjcpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDMiCiAgICAgICAgIGQ9Im0gNi4wNTk2MTA5LC0wLjAwMTA3NSB2IC0wLjI1NzgxMjUgYyAtMC41ODU5Mzc1LC0wLjA0Njg3NSAtMC43MDMxMjUsLTAuMTI4OTA2MjUgLTAuOTk2MDkzNywtMC45MDIzNDM4IC0wLjU3NDIxODgsLTEuNTcwMzEyNSAtMS4xNzE4NzUsLTMuMjgxMjUgLTEuNzM0Mzc1LC00LjgyODEyNSBsIC0wLjI4MTI1LDAuMDgyMDMxIC0xLjg2MzI4MTMsNC43MjI2NTYyIEMgMC44NjgyMDQ2OSwtMC4zODc3OTM3NSAwLjc1MTAxNzE5LC0wLjMyOTIgMC4xNzY3OTg0NCwtMC4yNTg4ODc1IFYgLTAuMDAxMDc1IEggMi4xMzM4Mjk3IHYgLTAuMjU3ODEyNSBjIC0wLjY3OTY4NzUsLTAuMDU4NTkzOCAtMC43NSwtMC4xNTIzNDM3NSAtMC41NjI1LC0wLjcxNDg0Mzc1IEMgMS42ODg1MTcyLC0xLjM0ODczMTMgMS44MjkxNDIyLC0xLjcyMzczMTMgMS45Njk3NjcyLC0yLjEzMzg4NzUgaCAxLjkyMTg3NSBjIDAuMTk5MjE4NywwLjU1MDc4MTIgMC4zNzUsMS4wMzEyNSAwLjQ5MjE4NzUsMS4zODI4MTI1IDAuMTE3MTg3NSwwLjM1MTU2MjUgMC4wMzUxNTYsMC40MjE4NzUgLTAuNTI3MzQzOCwwLjQ5MjE4NzUgViAtMC4wMDEwNzUgWiBNIDMuNzYyNzM1OSwtMi41MjA2MDYzIEggMi4xMTAzOTIyIGMgMC4yNjk1MzEyLC0wLjczODI4MTIgMC41NTA3ODEyLC0xLjUyMzQzNzUgMC44NDM3NSwtMi4yOTY4NzUgaCAwLjAxMTcxOSB6IG0gMCwwIgogICAgICAgICBzdHlsZT0iZmlsbDojMjMxZjIwO2ZpbGwtb3BhY2l0eToxO2ZpbGwtcnVsZTpub256ZXJvO3N0cm9rZTpub25lIgogICAgICAgICBhcmlhLWxhYmVsPSJBIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgxLjMzMzMzMzMsMCwwLDEuMzMzMzMzMyw0MC42NTg4LDE0LjQzODkzMykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoNCIKICAgICAgICAgZD0ibSAyNzIuMzgzLDIyOC4xOTEgaCAtMTM1IHYgMTM1IGggMTM1IHoiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsNzguNTA2NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg1IgogICAgICAgICBkPSJNIDU0MS4xMTMsMjI2Ljg3NSBIIDQwNi4xMDUgdiAxMzUuMDA4IGggMTM1LjAwOCB6IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDc4LjUwNjY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoNiIKICAgICAgICAgZD0iTSAxMzcuNSwyLjUgSCAyLjUgdiAxMzUuMDA4IGggMTM1IHoiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsNzguNTA2NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg3IgogICAgICAgICBkPSJNIDQwNi44MzYsMy4zNDc2NiBIIDI3MS44MTYgViAxMzguMzU5IGggMTM1LjAyIHoiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsNzguNTA2NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg4IgogICAgICAgICBkPSJtIDMuMzUyNTcwMywtMy4xNzYxMzEyIGMgMC41MDM5MDYzLC0wLjE0MDYyNSAxLjIwNzAzMTMsLTAuNDkyMTg3NSAxLjIwNzAzMTMsLTEuMzQ3NjU2MyAwLC0wLjQxMDE1NjIgLTAuMTc1NzgxMywtMC44MDg1OTM3IC0wLjUwMzkwNjMsLTEuMDE5NTMxMiBDIDMuNzg2MTY0MSwtNS43NDI1Mzc1IDMuMzg3NzI2NiwtNS44NDgwMDYyIDIuNzA4MDM5MSwtNS44NDgwMDYyIEggMC4zOTk0NDUzMSB2IDAuMjQ2MDkzNyBjIDAuNzE0ODQzNzksMC4wNTg1OTQgMC43NDk5OTk5OSwwLjExNzE4NzUgMC43NDk5OTk5OSwwLjg1NTQ2ODggdiAzLjYzMjgxMjUgYyAwLDAuNzQ5OTk5OTUgLTAuMDQ2ODc1LDAuODA4NTkzNyAtMC44MjAzMTI0OSwwLjg1NTQ2ODcgViAtMy41ZS00IEggMi4zMDk2MDE2IGMgMC43MTQ4NDM3LDAgMS4zMTI1LC0wLjEwNTQ2ODc1IDEuNzY5NTMxMiwtMC4zNjMyODEyNSBDIDQuNjA2NDc2NiwtMC42NTY2IDQuOTQ2MzIwMywtMS4xMTM2MzEyIDQuOTQ2MzIwMywtMS43MjMwMDYyIGMgMCwtMC44OTA2MjUgLTAuNzAzMTI1LC0xLjI4OTA2MjUgLTEuNTkzNzUsLTEuNDI5Njg3NSB6IG0gLTEuNDQxNDA2MiwtMC4wODIwMzEgdiAtMS43Njk1MzEyIGMgMCwtMC4yOTI5Njg4IDAuMDM1MTU2LC0wLjM4NjcxODggMC4xMTcxODc1LC0wLjQ0NTMxMjUgMC4wODIwMzEsLTAuMDU4NTk0IDAuMjgxMjUsLTAuMDkzNzUgMC41MTU2MjUsLTAuMDkzNzUgMC44NTU0Njg3LDAgMS4xOTUzMTI1LDAuNTM5MDYyNSAxLjE5NTMxMjUsMS4xNjAxNTYyIDAsMC43NSAtMC40MjE4NzUsMS4xNDg0Mzc1IC0xLjQwNjI1LDEuMTQ4NDM3NSB6IG0gMCwwLjI5Mjk2ODggaCAwLjQxMDE1NjIgYyAxLjEwMTU2MjUsMCAxLjczNDM3NSwwLjQxMDE1NjIgMS43MzQzNzUsMS4zMzU5Mzc1IDAsMC45Mzc0OTk5NSAtMC42NTYyNSwxLjMxMjQ5OTk1IC0xLjM5NDUzMTIsMS4zMjQyMTg3IC0wLjU4NTkzNzUsMCAtMC43NSwtMC4xNzU3ODEyNSAtMC43NSwtMC44MjAzMTI1IHogTSAzMi41MTE3NSwtMi4wNjI4NSBjIC0wLjQ1NzAzMSwwLjkwMjM0MzggLTAuOTM3NSwxLjM5NDUzMTI1IC0xLjg2MzI4MSwxLjM5NDUzMTI1IC0xLjM1OTM3NSwwIC0yLjM1NTQ2OSwtMS4xNDg0Mzc0NSAtMi4zNTU0NjksLTIuODM1OTM3NDUgMCwtMS4zNzEwOTM4IDAuNzk2ODc1LC0yLjYzNjcxODggMi4zMDg1OTQsLTIuNjM2NzE4OCAwLjk3MjY1NiwwIDEuNTExNzE4LDAuMzg2NzE4OCAxLjc0NjA5MywxLjMzNTkzNzUgbCAwLjI2OTUzMiwtMC4wNTg1OTQgQyAzMi41NTg2MjUsLTUuMzQ0MSAzMi41MTE3NSwtNS43MDczODEyIDMyLjQyOTcxOSwtNi4yMjMwMDYyIDMyLjE4MzYyNSwtNi4yNjk4ODEyIDMxLjU3NDI1LC02LjQ2OTEgMzAuODM1OTY5LC02LjQ2OTEgYyAtMi4wMDM5MDcsMCAtMy40NTcwMzIsMS4yNTM5MDYzIC0zLjQ1NzAzMiwzLjE0MDYyNSAwLDEuNDI5Njg3NSAwLjk4NDM3NSwyLjk4ODI4MTI1IDMuMjIyNjU3LDIuOTg4MjgxMjUgMC42NDQ1MzEsMCAxLjQwNjI1LC0wLjE4NzUgMS42NTIzNDMsLTAuMjQ2MDkzNzUgQyAzMi40MTgsLTAuODkwOTc1IDMyLjY0MDY1NiwtMS41NDcyMjUgMzIuNzY5NTYyLC0xLjk2OTEgWiBtIC00NS45ODE0NDUsMTguMjQwMjM0IHYgMC4yNTc4MTMgYyAwLjY5MTQwNiwwLjA1ODU5IDAuNzczNDM3LDAuMDkzNzUgMC43NzM0MzcsMC44NjcxODcgdiAzLjYwOTM3NSBjIDAsMC43NjE3MTkgLTAuMDgyMDMsMC44MjAzMTMgLTAuODU1NDY5LDAuODY3MTg4IHYgMC4yNDYwOTQgaCAyLjEzMjgxMyBjIDEuMTEzMjgxLDAgMi4wMDM5MDYyLC0wLjIyMjY1NyAyLjY3MTg3NDksLTAuNzUgMC43MDMxMjUsLTAuNTE1NjI1IDEuMTEzMjgxMywtMS4zMjQyMTkgMS4xMTMyODEzLC0yLjQwMjM0NCAwLC0wLjg0Mzc1IC0wLjMxNjQwNjMsLTEuNSAtMC43NjE3MTg4LC0xLjkzMzU5NCAtMC41NTA3ODEyLC0wLjUyNzM0NCAtMS4zOTQ1MzEyLC0wLjc2MTcxOSAtMi41NDI5Njg0LC0wLjc2MTcxOSB6IG0gMS41NDY4NzUsMC45MjU3ODIgYyAwLC0wLjM1MTU2MyAwLjAyMzQ0LC0wLjQ0NTMxMyAwLjExNzE4NywtMC41MTU2MjUgMC4wODIwMywtMC4wNTg1OSAwLjMxNjQwNiwtMC4xMDU0NjkgMC42OTE0MDYsLTAuMTA1NDY5IDAuNjA5Mzc1LDAgMS4xMjUwMDA0LDAuMTA1NDY5IDEuNTM1MTU2NywwLjM2MzI4MSAwLjcxNDg0MzcsMC40MjE4NzUgMS4wNjY0MDYyLDEuMjMwNDY5IDEuMDY2NDA2MiwyLjE1NjI1IDAsMS40NDE0MDYgLTAuNzczNDM3NSwyLjY5NTMxMyAtMi40NjA5Mzc5LDIuNjk1MzEzIC0wLjY1NjI1LDAgLTAuOTQ5MjE4LC0wLjE2NDA2MyAtMC45NDkyMTgsLTAuODU1NDY5IHogbSAzMC41NjI1LDMuNzUyOTI5IGMgLTAuMTE3MTg4LDAuMzUxNTYzIC0wLjI4MTI1LDAuNjU2MjUgLTAuNDMzNTk0LDAuODQzNzUgLTAuMTk5MjE5LDAuMjM0Mzc1IC0wLjQ1NzAzMSwwLjMwNDY4OCAtMS4xMzY3MTksMC4zMDQ2ODggLTAuNDU3MDMxLDAgLTAuNzYxNzE5LC0wLjAxMTcyIC0wLjkzNzUsLTAuMTE3MTg4IC0wLjE2NDA2MiwtMC4xMTcxODcgLTAuMjEwOTM3LC0wLjMwNDY4NyAtMC4yMTA5MzcsLTAuNzI2NTYyIHYgLTEuNjk5MjE5IGggMC44NTU0NjggYyAwLjc3MzQzOCwwIDAuODQzNzUsMC4wNDY4NyAwLjk2MDkzOCwwLjY5MTQwNiBoIDAuMjU3ODEyIHYgLTEuNzIyNjU2IGggLTAuMjU3ODEyIGMgLTAuMTE3MTg4LDAuNTk3NjU2IC0wLjE2NDA2MywwLjY3OTY4OCAtMC45NzI2NTYsMC42Nzk2ODggSCAxNS45MjA5MyBWIDE3LjA1OTIyIGMgMCwtMC4yNjk1MzEgMC4wMTE3MiwtMC4yODEyNSAwLjI5Mjk2OCwtMC4yODEyNSBoIDAuNjc5Njg4IGMgMC42NTYyNSwwIDAuODkwNjI1LDAuMDU4NTkgMS4wMTk1MzEsMC4yNDYwOTQgMC4xMTcxODgsMC4xOTkyMTkgMC4yMTA5MzgsMC4zOTg0MzggMC4yOTI5NjksMC43NzM0MzggbCAwLjI1NzgxMiwtMC4wNDY4NyBjIC0wLjAyMzQ0LC0wLjQ1NzAzMiAtMC4wNzAzMSwtMS4wNjY0MDcgLTAuMDcwMzEsLTEuMjg5MDYzIGggLTQuMDE5NTMxIHYgMC4yNDYwOTQgYyAwLjcwMzEyNSwwLjA3MDMxIDAuNzczNDM3LDAuMDkzNzUgMC43NzM0MzcsMC45MDIzNDQgdiAzLjU4NTkzNyBjIDAsMC43MjY1NjMgLTAuMDcwMzEsMC43OTY4NzUgLTAuODkwNjI1LDAuODU1NDY5IHYgMC4yNTc4MTIgaCA0LjMzNTkzOCBjIDAuMDgyMDMsLTAuMjgxMjUgMC4yNjk1MzEsLTEuMTI1IDAuMzE2NDA2LC0xLjQxNzk2OCB6IG0gMCwwIgogICAgICAgICBzdHlsZT0iZmlsbDojMjMxZjIwO2ZpbGwtb3BhY2l0eToxO2ZpbGwtcnVsZTpub256ZXJvO3N0cm9rZTpub25lIgogICAgICAgICBhcmlhLWxhYmVsPSJCJiMxMDtDJiMxMDtEJiMxMDtFIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgxLjMzMzMzMzMsMCwwLDEuMzMzMzMzMywyMy4yNzYsNDQuMTI1NDY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGg5IgogICAgICAgICBkPSJNIDMzNy41OTgsNDUxLjI1OCAyMDQuOTQxLDM2Mi41NjYiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsNzguNTA2NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgxMCIKICAgICAgICAgZD0iTSAzMzYuMDM1LDQ1MC40NzcgNDc1Ljc0MiwzNjMuMzQ4IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDc4LjUwNjY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMTEiCiAgICAgICAgIGQ9Ik0gMjAxLjAyMywyMjkuMTMzIDY5Ljk0MTQsMTM3LjI5NyIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5Om5vbmU7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCw3OC41MDY2NjcpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDEyIgogICAgICAgICBkPSJtIDIwMy4zNzksMjI4LjM0OCAxMzcuMzYzLC04OC43IgogICAgICAgICBzdHlsZT0iZmlsbDpub25lO3N0cm9rZTojMjMxZjIwO3N0cm9rZS13aWR0aDo1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6bm9uZTtzdHJva2Utb3BhY2l0eToxIgogICAgICAgICB0cmFuc2Zvcm09Im1hdHJpeCgwLjEzMzMzMzMzLDAsMCwtMC4xMzMzMzMzMywwLDc4LjUwNjY2NykiIC8+CiAgICAgIDxwYXRoCiAgICAgICAgIGlkPSJwYXRoMTMiCiAgICAgICAgIGQ9Ik0gMTM5Ny4xMSwxODIuOTIyIEggNzIxLjM2NyB2IDEzNSBoIDY3NS43NDMgeiIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5Om5vbmU7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCw3OC41MDY2NjcpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDE0IgogICAgICAgICBkPSJNIDg1NS42NTIsMzE2LjI1OCBWIDE4My42MDIiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsNzguNTA2NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgxNSIKICAgICAgICAgZD0iTSA5OTEuNDQ1LDMxNy44MiBWIDE4My42MDIiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsNzguNTA2NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgxNiIKICAgICAgICAgZD0iTSAxMTI1LjY2LDMxNy44MiBWIDE4Mi4wMzkiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsNzguNTA2NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgxNyIKICAgICAgICAgZD0iTSAxMjYwLjY4LDMxNy44MiBWIDE4My42MDIiCiAgICAgICAgIHN0eWxlPSJmaWxsOm5vbmU7c3Ryb2tlOiMyMzFmMjA7c3Ryb2tlLXdpZHRoOjU7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXI7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheTpub25lO3N0cm9rZS1vcGFjaXR5OjEiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsNzguNTA2NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgxOCIKICAgICAgICAgZD0iTSA2LjA1OTU4OTEsNi44MjgxMjVlLTQgViAtMC4yNTcxMjk2OSBjIC0wLjU4NTkzNzUsLTAuMDQ2ODc1IC0wLjcwMzEyNSwtMC4xMjg5MDYyNSAtMC45OTYwOTM4LC0wLjkwMjM0MzcxIC0wLjU3NDIxODcsLTEuNTcwMzEyNSAtMS4xNzE4NzUsLTMuMjgxMjUgLTEuNzM0Mzc1LC00LjgyODEyNSBsIC0wLjI4MTI1LDAuMDgyMDMxIC0xLjg2MzI4MTIsNC43MjI2NTYzIEMgMC44NjgxODI4MSwtMC4zODYwMzU5NCAwLjc1MDk5NTMxLC0wLjMyNzQ0MjE5IDAuMTc2Nzc2NTYsLTAuMjU3MTI5NjkgViA2LjgyODEyNWUtNCBIIDIuMTMzODA3OCBWIC0wLjI1NzEyOTY5IGMgLTAuNjc5Njg3NSwtMC4wNTg1OTM4IC0wLjc1LC0wLjE1MjM0Mzc1IC0wLjU2MjUsLTAuNzE0ODQzNzUgQyAxLjY4ODQ5NTMsLTEuMzQ2OTczNCAxLjgyOTEyMDMsLTEuNzIxOTczNCAxLjk2OTc0NTMsLTIuMTMyMTI5NyBoIDEuOTIxODc1IGMgMC4xOTkyMTg4LDAuNTUwNzgxMyAwLjM3NSwxLjAzMTI1IDAuNDkyMTg3NSwxLjM4MjgxMjUxIDAuMTE3MTg3NSwwLjM1MTU2MjUgMC4wMzUxNTYsMC40MjE4NzUgLTAuNTI3MzQzNywwLjQ5MjE4NzUgViA2LjgyODEyNWUtNCBaIE0gMy43NjI3MTQxLC0yLjUxODg0ODQgSCAyLjExMDM3MDMgYyAwLjI2OTUzMTMsLTAuNzM4MjgxMyAwLjU1MDc4MTMsLTEuNTIzNDM3NSAwLjg0Mzc1LC0yLjI5Njg3NSBoIDAuMDExNzE5IHogbSAxMy4yMDk5NjA5LC0wLjY1NjI1IGMgMC41MDM5MDYsLTAuMTQwNjI1IDEuMjA3MDMxLC0wLjQ5MjE4NzUgMS4yMDcwMzEsLTEuMzQ3NjU2MyAwLC0wLjQxMDE1NjIgLTAuMTc1NzgxLC0wLjgwODU5MzcgLTAuNTAzOTA2LC0xLjAxOTUzMTIgLTAuMjY5NTMxLC0wLjE5OTIxODggLTAuNjY3OTY5LC0wLjMwNDY4NzUgLTEuMzQ3NjU2LC0wLjMwNDY4NzUgSCAxNC4wMTk1NSB2IDAuMjQ2MDkzNyBjIDAuNzE0ODQ0LDAuMDU4NTk0IDAuNzUsMC4xMTcxODc1IDAuNzUsMC44NTU0Njg4IHYgMy42MzI4MTI1IGMgMCwwLjc0OTk5OTk2IC0wLjA0Njg3LDAuODA4NTkzNzEgLTAuODIwMzEyLDAuODU1NDY4NzEgViA2LjgyODEyNWUtNCBoIDEuOTgwNDY4IGMgMC43MTQ4NDQsMCAxLjMxMjUsLTAuMTA1NDY4NzUyNSAxLjc2OTUzMiwtMC4zNjMyODEyNTI1IDAuNTI3MzQzLC0wLjI5Mjk2ODc1IDAuODY3MTg3LC0wLjc0OTk5OTk2IDAuODY3MTg3LC0xLjM1OTM3NDk2IDAsLTAuODkwNjI1IC0wLjcwMzEyNSwtMS4yODkwNjI1IC0xLjU5Mzc1LC0xLjQyOTY4NzUgeiBtIC0xLjQ0MTQwNiwtMC4wODIwMzEgdiAtMS43Njk1MzEyIGMgMCwtMC4yOTI5Njg4IDAuMDM1MTYsLTAuMzg2NzE4OCAwLjExNzE4NywtMC40NDUzMTI1IDAuMDgyMDMsLTAuMDU4NTk0IDAuMjgxMjUsLTAuMDkzNzUgMC41MTU2MjUsLTAuMDkzNzUgMC44NTU0NjksMCAxLjE5NTMxMywwLjUzOTA2MjUgMS4xOTUzMTMsMS4xNjAxNTYyIDAsMC43NSAtMC40MjE4NzUsMS4xNDg0Mzc1IC0xLjQwNjI1LDEuMTQ4NDM3NSB6IG0gMCwwLjI5Mjk2ODggaCAwLjQxMDE1NiBjIDEuMTAxNTYzLDAgMS43MzQzNzUsMC40MTAxNTYyIDEuNzM0Mzc1LDEuMzM1OTM3NSAwLDAuOTM3NDk5OTYgLTAuNjU2MjUsMS4zMTI0OTk5NiAtMS4zOTQ1MzEsMS4zMjQyMTg3MSAtMC41ODU5MzgsMCAtMC43NSwtMC4xNzU3ODEyNSAtMC43NSwtMC44MjAzMTI1MSB6IG0gNDMuODM5ODQ0LDEuMzgyODEyNSBjIC0wLjQ1NzAzMiwwLjkwMjM0MzcxIC0wLjkzNzUsMS4zOTQ1MzEyMSAtMS44NjMyODIsMS4zOTQ1MzEyMSAtMS4zNTkzNzUsMCAtMi4zNTU0NjgsLTEuMTQ4NDM3NTEgLTIuMzU1NDY4LC0yLjgzNTkzNzUxIDAsLTEuMzcxMDkzNyAwLjc5Njg3NSwtMi42MzY3MTg3IDIuMzA4NTkzLC0yLjYzNjcxODcgMC45NzI2NTcsMCAxLjUxMTcxOSwwLjM4NjcxODcgMS43NDYwOTQsMS4zMzU5Mzc1IGwgMC4yNjk1MzEsLTAuMDU4NTk0IGMgLTAuMDU4NTksLTAuNDgwNDY4NyAtMC4xMDU0NjgsLTAuODQzNzUgLTAuMTg3NSwtMS4zNTkzNzUgLTAuMjQ2MDkzLC0wLjA0Njg3NSAtMC44NTU0NjgsLTAuMjQ2MDkzNyAtMS41OTM3NSwtMC4yNDYwOTM3IC0yLjAwMzkwNiwwIC0zLjQ1NzAzMSwxLjI1MzkwNjIgLTMuNDU3MDMxLDMuMTQwNjI1IDAsMS40Mjk2ODc1IDAuOTg0Mzc1LDIuOTg4MjgxMjEgMy4yMjI2NTYsMi45ODgyODEyMSAwLjY0NDUzMiwwIDEuNDA2MjUsLTAuMTg3NSAxLjY1MjM0NCwtMC4yNDYwOTM3NSAwLjE2NDA2MywtMC4zMDQ2ODc1IDAuMzg2NzE5LC0wLjk2MDkzNzQ2IDAuNTE1NjI1LC0xLjM4MjgxMjQ2IHogbSAtMzIuNjY2MDE2LC00LjI2NTYyNSB2IDAuMjU3ODEyNSBjIDAuNjkxNDA2LDAuMDU4NTk0IDAuNzczNDM3LDAuMDkzNzUgMC43NzM0MzcsMC44NjcxODc1IHYgMy42MDkzNzUgYyAwLDAuNzYxNzE4NzEgLTAuMDgyMDMsMC44MjAzMTI0NiAtMC44NTU0NjgsMC44NjcxODc0NiBWIDYuODI4MTI1ZS00IGggMi4xMzI4MTIgYyAxLjExMzI4MSwwIDIuMDAzOTA2LC0wLjIyMjY1NjI1MjUgMi42NzE4NzUsLTAuNzUwMDAwMDAyNSAwLjcwMzEyNSwtMC41MTU2MjUwMSAxLjExMzI4MSwtMS4zMjQyMTg3MSAxLjExMzI4MSwtMi40MDIzNDM3MSAwLC0wLjg0Mzc1IC0wLjMxNjQwNiwtMS41IC0wLjc2MTcxOCwtMS45MzM1OTM4IC0wLjU1MDc4MiwtMC41MjczNDM3IC0xLjM5NDUzMiwtMC43NjE3MTg3IC0yLjU0Mjk2OSwtMC43NjE3MTg3IHogbSAxLjU0Njg3NSwwLjkyNTc4MTIgYyAwLC0wLjM1MTU2MjUgMC4wMjM0NCwtMC40NDUzMTI1IDAuMTE3MTg3LC0wLjUxNTYyNSAwLjA4MjAzLC0wLjA1ODU5NCAwLjMxNjQwNywtMC4xMDU0Njg3IDAuNjkxNDA3LC0wLjEwNTQ2ODcgMC42MDkzNzUsMCAxLjEyNSwwLjEwNTQ2ODcgMS41MzUxNTYsMC4zNjMyODEyIDAuNzE0ODQ0LDAuNDIxODc1IDEuMDY2NDA2LDEuMjMwNDY4OCAxLjA2NjQwNiwyLjE1NjI1IDAsMS40NDE0MDYzIC0wLjc3MzQzNywyLjY5NTMxMjUxIC0yLjQ2MDkzNywyLjY5NTMxMjUxIC0wLjY1NjI1LDAgLTAuOTQ5MjE5LC0wLjE2NDA2MjUgLTAuOTQ5MjE5LC0wLjg1NTQ2ODcxIHogbSAxNi44NDI3NzMsMy40Njg3NSBjIC0wLjExNzE4NywwLjM1MTU2MjUgLTAuMjgxMjUsMC42NTYyNTAwMSAtMC40MzM1OTMsMC44NDM3NTAwMSAtMC4xOTkyMTksMC4yMzQzNzUgLTAuNDU3MDMyLDAuMzA0Njg3NSAtMS4xMzY3MTksMC4zMDQ2ODc1IC0wLjQ1NzAzMSwwIC0wLjc2MTcxOSwtMC4wMTE3MTg4IC0wLjkzNzUsLTAuMTE3MTg3NSAtMC4xNjQwNjMsLTAuMTE3MTg3NSAtMC4yMTA5MzgsLTAuMzA0Njg3NSAtMC4yMTA5MzgsLTAuNzI2NTYyNTEgdiAtMS42OTkyMTg3IGggMC44NTU0NjkgYyAwLjc3MzQzOCwwIDAuODQzNzUsMC4wNDY4NzUgMC45NjA5MzgsMC42OTE0MDYyIGggMC4yNTc4MTIgdiAtMS43MjI2NTYyIGggLTAuMjU3ODEyIGMgLTAuMTE3MTg4LDAuNTk3NjU2MiAtMC4xNjQwNjMsMC42Nzk2ODc1IC0wLjk3MjY1NywwLjY3OTY4NzUgaCAtMC44NDM3NSB2IC0yLjA1MDc4MTMgYyAwLC0wLjI2OTUzMTIgMC4wMTE3MiwtMC4yODEyNSAwLjI5Mjk2OSwtMC4yODEyNSBoIDAuNjc5Njg4IGMgMC42NTYyNSwwIDAuODkwNjI1LDAuMDU4NTk0IDEuMDE5NTMxLDAuMjQ2MDkzOCAwLjExNzE4NywwLjE5OTIxODcgMC4yMTA5MzcsMC4zOTg0Mzc1IDAuMjkyOTY5LDAuNzczNDM3NSBsIDAuMjU3ODEyLC0wLjA0Njg3NSBjIC0wLjAyMzQ0LC0wLjQ1NzAzMTMgLTAuMDcwMzEsLTEuMDY2NDA2MyAtMC4wNzAzMSwtMS4yODkwNjI1IEggNDAuODI5MTIgdiAwLjI0NjA5MzcgYyAwLjcwMzEyNSwwLjA3MDMxMiAwLjc3MzQzOCwwLjA5Mzc1IDAuNzczNDM4LDAuOTAyMzQzOCB2IDMuNTg1OTM3NSBjIDAsMC43MjY1NjI0NiAtMC4wNzAzMSwwLjc5Njg3NDk2IC0wLjg5MDYyNSwwLjg1NTQ2ODcxIFYgNi44MjgxMjVlLTQgSCA0NS4wNDc4NyBDIDQ1LjEyOTkwMiwtMC4yODA1NjcxOSA0NS4zMTc0MDIsLTEuMTI0MzE3MiA0NS4zNjQyNzcsLTEuNDE3Mjg1OSBaIG0gMCwwIgogICAgICAgICBzdHlsZT0iZmlsbDojMjMxZjIwO2ZpbGwtb3BhY2l0eToxO2ZpbGwtcnVsZTpub256ZXJvO3N0cm9rZTpub25lIgogICAgICAgICBhcmlhLWxhYmVsPSJBQiYjMTA7Q0QmIzEwO0UiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDEuMzMzMzMzMywwLDAsMS4zMzMzMzMzLDEwMC45MzIyNyw1MC4zMzg5MzMpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDE5IgogICAgICAgICBkPSJtIDkxOS42NjgsMzE2LjI1OCBjIDMwLjU2Niw1OS45NDEgOTcuNjMyLDcwLjA0MyAxMzkuMDEyLDcwLjA0MyAzOS44OSwwIDgwLjcxLC0xMS45MyAxMDUuNDUsLTMxLjAyOCIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5Om5vbmU7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCw3OC41MDY2NjcpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDIwIgogICAgICAgICBkPSJtIDExNTYuOCwzNjEuMDIgNy42MSwxOS42NjQgMC43LC0wLjI0NiA4LjY0LC0zMC4zOTkgYyA0LjQ0LC05LjQ4OCA4LjksLTE4Ljk4IDEzLjM0LC0yOC40NjkgLTguMDIsNi43NSAtMTYuMDQsMTMuNDkzIC0yNC4wNiwyMC4yMzUgbCAtMjcuMTQsMTYuMTkxIC0wLjE0LDAuNjggMjEuMDUsMi4zNDQiCiAgICAgICAgIHN0eWxlPSJmaWxsOiMyMzFmMjA7ZmlsbC1vcGFjaXR5OjE7ZmlsbC1ydWxlOm5vbnplcm87c3Ryb2tlOm5vbmUiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsNzguNTA2NjY3KSIgLz4KICAgICAgPHBhdGgKICAgICAgICAgaWQ9InBhdGgyMSIKICAgICAgICAgZD0ibSA3ODcuMDMxLDMxNi4yNTggYyAyMC4zMzIsNTkuMDM1IDE0MC44MjEsMTM3Ljk2MSAyOTAuNzQ5LDEzNy45NjEgOTQuODcsMCAxODkuMjksLTQ5LjY0MSAyMjkuODIsLTk4LjAzOSIKICAgICAgICAgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2U6IzIzMWYyMDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlcjtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2UtZGFzaGFycmF5Om5vbmU7c3Ryb2tlLW9wYWNpdHk6MSIKICAgICAgICAgdHJhbnNmb3JtPSJtYXRyaXgoMC4xMzMzMzMzMywwLDAsLTAuMTMzMzMzMzMsMCw3OC41MDY2NjcpIiAvPgogICAgICA8cGF0aAogICAgICAgICBpZD0icGF0aDIyIgogICAgICAgICBkPSJtIDEzMDEuNzIsMzYzLjE2OCA5Ljg4LDE4LjYyOSAwLjY3LC0wLjMxNyA0Ljk5LC0zMS4yMSBjIDMuMywtOS45NSA2LjYsLTE5Ljg5NSA5LjksLTI5Ljg0IC03LjE3LDcuNjQgLTE0LjM0LDE1LjI4OSAtMjEuNTEsMjIuOTI5IGwgLTI1LjA1LDE5LjI3NCAtMC4wNSwwLjY4NyAyMS4xNywtMC4xNTIiCiAgICAgICAgIHN0eWxlPSJmaWxsOiMyMzFmMjA7ZmlsbC1vcGFjaXR5OjE7ZmlsbC1ydWxlOm5vbnplcm87c3Ryb2tlOm5vbmUiCiAgICAgICAgIHRyYW5zZm9ybT0ibWF0cml4KDAuMTMzMzMzMzMsMCwwLC0wLjEzMzMzMzMzLDAsNzguNTA2NjY3KSIgLz4KICAgIDwvZz4KICA8L2c+Cjwvc3ZnPgo=" alt="PBRT 图 7.11：左边是一棵 BVH 树（节点 A 为根，B、C 为子节点，D、E 在 B 之下），右边是这棵树在内存里的线性数组排列 A B D E C" style="width:560px">
+<figcaption>图源：同上，图 7.11 “Linear Layout of a BVH in Memory” <span class="cite"><a href="#ref-pbrt">[4]</a></span>。<b>BVH 在显存里是“排成一条线”的。</b>树结构不存指针，而是按深度优先顺序摊平成一个数组（A、B、D、E、C），节点的子节点位置由固定规则算出来。这样光线遍历时的“跳转”就是数组下标运算，对 GPU 缓存和并行遍历都更友好——这也是硬件 RT 单元能高效走树的底层原因之一。</figcaption>
+</figure>
+
+<h3 id="s2-5">2.5 骨骼动画与植被：每帧重建的代价</h3>
+<p>两类物体是硬件光追的“成本大户”：</p>
+<ul>
+<li><b>骨骼动画角色</b>：蒙皮网格每帧顶点都在动。常见对策是给角色配一个<b>代理网格</b>（proxy mesh）——一个低面数、用骨骼驱动但形变平滑的简化网格，专门用来建 BLAS。光线命中代理后，再在代理表面附近做精细求交或直接着色。这样把“每帧重建高精度 BLAS”降成“每帧重建低精度 BLAS”。</li>
+<li><b>植被</b>：成千上万片叶子，每片都在风里动。对策是<b>实例化 + 低频更新</b>：所有叶子共享一个 BLAS，TLAS 里放大量实例，但实例矩阵按“簇”低频更新（比如每 2～3 帧更新一次，或按距离相机远近分级更新）。远处的植被甚至可以完全跳过光追，回退到屏幕空间或烘焙。</li>
+</ul>
+<p>这些对策的共同思路是：<b>把“每帧全量重建”降级成“低频更新 + 分级精度”</b>，用一点视觉误差换实时性。这和 05 篇动态探针“分帧更新”、07 篇 Lumen“Surface Cache 低频更新”是同一个工程哲学。</p>
+
+<h3 id="s2-6">2.6 演示：一条光线走 BVH</h3>
+<p>下面是一个二维版本：几个矩形物体构成场景，对它们的包围盒建了一棵 BVH（<b>半透明的框就是树节点</b>，越大的框越靠近根）。一条光线从左侧发出，拖动角度滑块改变方向，<b>绿色高亮的框</b>是这条光线实际访问过的节点——没被访问的框（灰色）整片被排除了，这正是“先排除一大片”的直观体现。右下角的物体 <b>E 可以拖动</b>，拖动后 BVH 做 Refit（只重算盒子、不重建树），观察包含 E 的祖先盒子怎么跟着变松。</p>
+<div class="demo">
+<div class="demo-title">二维 BVH 遍历：BVH 访问 vs 暴力求交</div>
+<canvas id="bvh" width="720" height="380"></canvas>
+<div class="ctrl">
+  <label>光线角度 <input type="range" id="bvh-a" min="-45" max="45" value="0" step="1"> <span id="bvh-a-v">0°</span></label>
+  <label><input type="checkbox" id="bvh-b" checked> 显示 BVH 盒子</label>
+  <span class="hint">拖动右下角的 E 物体观察 Refit</span>
+</div>
+<div class="readout" id="bvh-out"></div>
+</div>
+
+<h2 id="s3" data-toc="3. 两种 API 模型">3. 两种 API 模型：RT Pipeline 与 Ray Query <span class="badge lv2">进阶</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>硬件光追在 API 层面有两种用法：正统的 RT Pipeline（专用着色器，开销大）和轻量的 Ray Query（在任何 shader 里直接调函数）。<b>3.3 解释了为什么移动端主流选 Ray Query，而不是完整 RT Pipeline。</b><span class="skip">3.4 的代码可以跳过。</span></p>
+<p>API 层面，硬件光追有两种用法，理解它们的区别对移动端选型很关键。</p>
+
+<h3 id="s3-1">3.1 RT Pipeline：独立的光追管线</h3>
+<p>这是“正统”的用法（DXR 1.0、Vulkan <code>VK_KHR_ray_tracing_pipeline</code>）。你写一组<b>专用着色器</b>，由 API 调度执行：</p>
+<div class="tw"><table>
+<tr><th style="width:20%">着色器</th><th>什么时候执行</th><th>干什么</th></tr>
+<tr><td><b>RayGen</b></td><td>每条光线的起点</td><td>发射光线（设置方向、距离、实例掩码等）</td></tr>
+<tr><td><b>ClosestHit</b></td><td>光线命中最近三角形时</td><td>对命中点做完整着色（采样法线、albedo、BRDF）</td></tr>
+<tr><td><b>AnyHit</b></td><td>光线命中<b>任意</b>三角形时（可多次）</td><td>透明/半透明物体的累积、阴影的“是否被挡”判断</td></tr>
+<tr><td><b>Miss</b></td><td>光线没命中任何东西</td><td>返回天空盒颜色等</td></tr>
+</table></div>
+<p>材质逻辑放在 ClosestHit/AnyHit 里，通过<b>着色器绑定表（SBT，Shader Binding Table）</b>按实例或三角形索引选择用哪套着色器。优点是材质系统完整、可以递归（命中点再发新光线）；缺点是<b>调度开销大</b>——每次 DispatchRays 都是一次独立的管线切换，光线数少时这笔开销占比很高。</p>
+
+<h3 id="s3-2">3.2 Ray Query：内联光追</h3>
+<p>Ray Query（DXR 1.1 的 <code>RayQuery</code>、Vulkan <code>VK_KHR_ray_query</code>）是更轻量的用法：<b>在任意现有着色器里直接发光线</b>——fragment shader、compute shader 都行，不需要写 RayGen/ClosestHit 那套，也没有 SBT。API 提供一组内联函数：</p>
+<pre><code class="hlsl">// 伪代码：在 compute shader 里发一条阴影光线
+RayQueryProximity rq;
+rq.TraceClosest(
+    tlas,                          // 顶层加速结构
+    RAY_QUERY_CLOSEST_HIT,         // 只要最近命中
+    0xFF,                          // 实例掩码
+    origin, direction, tMin, tMax);// 光线参数
+float shadow = rq.GetCommitStatus() == HIT ? 0.0 : 1.0;
+// 命中点信息：rq.GetHitPosition() / GetPrimitiveIndex() / GetInstanceID()</code></pre>
+<p>它只回答“命中了没有、命中在哪”，<b>不做材质着色</b>——命中点怎么算亮度，由你所在的着色器自己决定。这正好匹配“光栅化打底 + 少量光线补短板”的场景：阴影光线只需要知道“被没被挡”，反射光线只需要知道“命中点的颜色”（再查一次 GBuffer 或 Surface Cache）。</p>
+
+<h3 id="s3-3">3.3 对比：为什么移动端以 Ray Query 为主</h3>
+<div class="tw"><table>
+<tr><th style="width:22%"></th><th>RT Pipeline</th><th>Ray Query</th></tr>
+<tr><td>材质着色</td><td>完整（ClosestHit/AnyHit）</td><td>无，由调用方着色</td></tr>
+<tr><td>递归光线</td><td>支持</td><td>不支持（不能从命中点再发新光线）</td></tr>
+<tr><td>调度开销</td><td>高（独立管线切换）</td><td>低（内联在现有 Pass 里）</td></tr>
+<tr><td>适合</td><td>全屏路径追踪、复杂材质</td><td>少量定点光线：阴影、反射、探针</td></tr>
+<tr><td>移动端支持</td><td>有：旗舰 GPU 已支持，但设备覆盖约为 Ray Query 的三分之一</td><td><b>主流</b>（Vulkan <code>VK_KHR_ray_query</code> 是移动光追的主要入口）</td></tr>
+</table></div>
+<p>结论很直接：<b>移动端做“光追效果”，主流选择是 Ray Query</b>。因为移动端的光追是“少量光线补短板”，不需要完整材质系统和递归，而 Ray Query 恰好开销最低、覆盖机型最广。按 Vulkan 硬件数据库的 Android 设备上报，支持 <code>VK_KHR_ray_query</code> 的设备约为支持 <code>VK_KHR_ray_tracing_pipeline</code> 的三倍<span class="cite"><a href="#ref-gpuinfo">[9]</a></span>。RT Pipeline 在手机上不是“没有”，而是<b>有、但少用</b>：旗舰 GPU 已经能跑，移动游戏却几乎不碰——调度开销和 SBT 带来的复杂度，换不来对应的画面收益。</p>
+
+<h3 id="s3-4">3.4 展开看：同一套硬件，两条软件路径</h3>
+<p>3.3 的结论容易让人误会成“手机上 ray pipeline 不可用”。其实不是——<b>两者用的是同一组 RT 单元</b>，差别全在软件怎么把光线喂进去、命中后怎么把结果交回来。这一节把两条路径拆开看。</p>
+
+<p class="subh">① 规范：两个并列扩展，不是新旧关系</p>
+<pre><code>VK_KHR_buffer_device_address      （Vulkan 1.2 起是核心）
+        │
+VK_KHR_deferred_host_operations
+        │
+VK_KHR_acceleration_structure     ← 两者共同的硬前提：建 BLAS / TLAS
+        │
+   ┌────┴─────┐
+VK_KHR_ray_query   VK_KHR_ray_tracing_pipeline</code></pre>
+<p>一个驱动可以只报 <code>ray_query</code>（不少中端移动 GPU 就是这样），也可以两个都报（Adreno 8xx、Immortalis G715 之后）。<b>不存在“ray pipeline 是 ray query 超集”的说法</b>，它们是并列的两条入口。查询设备支持时，两个扩展要分别查。</p>
+
+<p class="subh">② 硬件：同一组 RT 单元，两种喂法</p>
+<p>移动 GPU 里做 BVH 遍历和三角形求交的那组电路（Arm 称 RTU），两条路径共用。差别只在软件层：</p>
+<div class="tw"><table>
+<tr><th style="width:22%"></th><th>ray_tracing_pipeline</th><th>ray_query</th></tr>
+<tr><td>谁发起光线</td><td>GPU 调度器按 <code>DispatchRays</code> 的网格启动 raygen</td><td>你正在跑的那个 shader 里的一次函数调用</td></tr>
+<tr><td>命中后谁着色</td><td>GPU 自动跳转到 SBT 指定的 closesthit / anyhit shader</td><td>你自己，在当前 shader 里接着写</td></tr>
+<tr><td>是否需要 SBT</td><td>必需</td><td>不需要</td></tr>
+<tr><td>是否新增管线对象</td><td>需要 ray tracing 变体的 <code>VkPipeline</code></td><td>不需要，塞进现有 pipeline</td></tr>
+<tr><td>能否在命中点再发光线</td><td>可以（着色器内循环 + 栈，不是硬件递归）</td><td>不能</td></tr>
+</table></div>
+<p>所以“手机不支持 ray pipeline”从来不是算不了，而是<b>驱动要额外维护一整套管线状态、SBT 布局、shader group handle 约定</b>，成本高，而在移动端收益不明显。</p>
+
+<p class="subh">③ 执行模型：数据驱动 vs 内联</p>
+<p><b>ray pipeline 是数据驱动的调用。</b><code>vkCmdTraceRaysKHR</code> 一次发射一整张光线网格，GPU 为每条光线跑 raygen；命中时按 SBT 里的记录（instance / geometry / shader index）在运行时决定调哪个 closesthit——<b>调用目标编译器看不见</b>。好处是材质系统完整、能递归；代价是：</p>
+<ul>
+<li>shader 组合爆炸：N 种材质 × M 种光线类型，编译时间和寄存器压力都上去了；</li>
+<li>occupancy 差：raygen 是独立 dispatch，和光栅化 pass 割裂，延迟难隐藏；</li>
+<li>移动端管线切换成本本来就高，DispatchRays 这笔固定开销在“每像素一两条光线”时占比很大。</li>
+</ul>
+<p><b>ray query 是内联的。</b>它就是一个普通函数调用，编译器当普通指令调度；命中信息（实例号、图元号、重心坐标）回到当前 shader，怎么着色完全由你决定。好处是没有 SBT、没有新管线对象，能直接塞进现有的 forward / deferred / compute pass，和周围像素一起调度，TBDR 下延迟更容易隐藏。代价是：</p>
+<ul>
+<li>不能自动回调 anyhit——alpha test 要自己在 <code>Proceed</code> 循环里采样纹理判断；</li>
+<li>每次 query 有固定的初始化 / 提交开销，光线极少时这笔开销占比不低；</li>
+<li>不能从命中点再发光线，多级反弹要在外面手工组织。</li>
+</ul>
+
+<p class="subh">④ 代码形态：同一件事，两种写法</p>
+<p>都算“这个像素到光源之间有没有遮挡”，ray query 一行提交、结果直接可用；ray pipeline 要写 raygen + miss + closesthit 三个 shader、建 SBT、再 dispatch：</p>
+<pre><code class="glsl">// ray_query：内联，结果直接可用
+rayQueryEXT rq;
+rayQueryInitializeEXT(rq, tlas, gl_RayFlagsTerminateOnFirstHitEXT, 0xFF,
+                      pos, 0.01, lightDir, 100.0);
+rayQueryProceedEXT(rq);
+float shadow = rayQueryGetIntersectionTypeEXT(rq, false) ==
+               gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+
+// ray_tracing_pipeline：raygen 里提交，命中/未命中分别跳到两个 shader
+// raygen:  traceRayEXT(tlas, gl_RayFlagsOpaqueEXT, 0xFF, 0, 0, 0,
+//                      pos, 0.01, lightDir, 100.0, 0);
+// closesthit: payload.shadow = 0.0;
+// miss:       payload.shadow = 1.0;</code></pre>
+<p>为了算一个 bool，后者要多两个 shader、一张 SBT、一个管线对象。移动端做阴影 / AO / 反射这种“每像素一两条光线”的活，这笔结构成本不划算——这就是 ray query 成为主力的直接原因。</p>
+
+<p class="subh">⑤ 移动端为什么选 ray query</p>
+<ol>
+<li><b>覆盖率</b>：按 Vulkan 硬件数据库的 Android 设备上报，<code>ray_query</code> 约 535 台，<code>ray_tracing_pipeline</code> 约 149 台。只写 ray query，能跑的机型多三倍<span class="cite"><a href="#ref-gpuinfo">[9]</a></span>。</li>
+<li><b>TBDR 亲和性</b>：移动 GPU 是分块延迟渲染，ray query 内联在 fragment shader 里，能和 tile 内其他着色一起调度；ray pipeline 是独立 dispatch，等于在管线中间插一个割裂的 pass。</li>
+<li><b>引擎接入成本</b>：UE Mobile、Unity URP 这类移动管线，ray query 只是加几行 shader；ray pipeline 要新增 pass 类型、SBT 管理、shader 变体，改造面大得多。</li>
+<li><b>SBT 的驱动差异</b>：shader group handle 大小、对齐、buffer 布局，各家移动驱动行为不完全一致，踩坑成本高。</li>
+</ol>
+
+<p class="subh">⑥ 那 ray pipeline 在手机上什么时候才有意义</p>
+<div class="tw"><table>
+<tr><th style="width:34%">场景</th><th>为什么选 ray pipeline</th></tr>
+<tr><td>高端机独占的 path tracing 档位</td><td>光线数量大、材质种类多、要在 closesthit 里做完整着色，调度效率才体现出来</td></tr>
+<tr><td>需要 anyhit 自动回调的透明 / alpha 场景</td><td>ray query 要手写 candidate 循环，代码量和开销都上去</td></tr>
+<tr><td>桌面 / 主机移植同一套代码</td><td>ray pipeline 是 PC 的常规路径，移动端复用同一套 shader 结构</td></tr>
+</table></div>
+<p>反过来，ray query 不适合的场景——全屏路径追踪、每像素几十上百条光线、材质需要运行时多态——在移动端本来也不做。</p>
+
+<div class="box key"><div class="t">一句话分清</div>
+<p><b>同一套 RT 硬件，两种软件组织方式。</b>ray pipeline 是“GPU 帮你调度、按 SBT 自动着色”，ray query 是“你自己在 shader 里问一句、结果自己用”。移动端因为覆盖率、TBDR 调度、引擎改造成本三方面选了后者；旗舰 GPU 两条都能跑，但游戏几乎只用 ray query。</p></div>
+
+<h3 id="s3-5">3.5 一个最小的 Ray Query 阴影查询</h3>
+<div class="adv"><span class="adv-label">进阶</span>
+<p>下面是一个完整的最小例子：给一个像素算“它到光源之间有没有东西挡着”。这是硬件光追里最典型、最便宜的一条光线。</p>
+<pre><code class="hlsl">// compute shader：每个线程负责一个像素的阴影
+[numthreads(8,8,1)]
+void ShadowCS(uint3 tid : SV_DispatchThreadID)
+{
+    float3 P = GetWorldPos(tid);        // 像素的世界坐标
+    float3 L = LightPos - P;            // 指向光源
+    float  dist = length(L);
+    float3 dir = L / dist;
+
+    RayQueryProximity rq;
+    rq.TraceClosest(tlas, RAY_QUERY_CLOSEST_HIT, 0xFF,
+                    P + N * 0.01,       // 起点沿法线偏一点，避免自遮挡
+                    dir, 0.01, dist);
+
+    float shadow = (rq.GetCommitStatus() == COMMIT_STATUS_HIT) ? 0.0 : 1.0;
+    // 命中点：rq.GetHitPosition()，可用来做软阴影（penumbra）
+    OutShadow[tid] = shadow;
+}</code></pre>
+<p>注意几个工程细节：起点要<b>沿法线偏移</b>（bias），否则光线会从表面内部发出、立刻命中自己；<code>tMin</code> 设成 bias 值跳过自身；只要“命中/未命中”就返回 0/1，要做软阴影则用命中距离和光源距离的比值做平滑。这一条光线的成本，就是“走一遍 TLAS+BLAS + 一次三角形测试”，在硬件上通常是几十到几百纳秒。</p>
+</div>
+
+<h2 id="s4" data-toc="4. 硬件与执行模型">4. 硬件与执行模型 <span class="badge lv3">深入</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>“硬件”到底指什么：RT 单元专门做盒子测试和三角形测试，不管着色。还有一个反直觉的坑——<b>光线方向越乱越慢</b>（相干性），这决定了阴影/镜面反射先落地、漫反射 GI 要晚得多。</p>
+<div class="adv"><span class="adv-label">进阶</span>
+<p>“硬件光追”的“硬件”到底指什么？GPU 里有一组<b>专用电路（RT 单元 / RT Core）</b>，专门做两件事：</p>
+<ul>
+<li><b>盒子测试</b>：光线和 AABB 求交。这是 BVH 遍历的主体，硬件用专门的逻辑一次测多个盒子，比通用 ALU 快得多。</li>
+<li><b>三角形测试</b>：光线和三角形求交（Möller–Trumbore 算法的硬件版），并直接给出命中参数。</li>
+</ul>
+<p>RT 单元不关心“命中后怎么着色”，它只负责“快速找到命中”。这正对应 3.2 节 Ray Query 的定位：硬件给求交，软件给着色。</p>
+
+<p>但硬件光追的性能有一个反直觉的坑：<b>光线发散（divergence）</b>。GPU 是 SIMT 架构，一个 warp（32 条线程）里的线程要“锁步”执行。如果这 32 条光线方向相近（<b>相干</b>），它们走 BVH 的路径也相近，可以共享缓存、批量测试盒子，效率高；如果 32 条光线方向四面八方（<b>非相干</b>），它们走的路径完全不同，硬件只能逐条串行处理，缓存也命中不了，效率骤降。</p>
+<div class="tw"><table>
+<tr><th style="width:24%">光线类型</th><th>相干性</th><th>原因</th><th>硬件效率</th></tr>
+<tr><td>阴影光线</td><td>高</td><td>都指向同一个光源，方向相近</td><td>高</td></tr>
+<tr><td>镜面反射</td><td>高</td><td>相邻像素反射方向相近</td><td>高</td></tr>
+<tr><td>漫反射 GI</td><td>低</td><td>每个像素朝半球随机方向</td><td>低</td></tr>
+<tr><td>粗糙反射 / 路径追踪</td><td>低</td><td>方向高度随机</td><td>最低</td></tr>
+</table></div>
+<p>这解释了为什么<b>硬件光追最先落地的是阴影和镜面反射</b>（相干、便宜），而漫反射 GI 和路径追踪（非相干、贵）要晚得多、且必须配合降噪。这也是 09 篇“降噪”和 08 篇“硬件”必须放在一起看的原因：<b>非相干光线少发 → 噪声大 → 必须降噪</b>，两者是一体两面。</p>
+</div>
+
+<h2 id="s5" data-toc="5. 硬件光追能做什么">5. 硬件光追在实时渲染中能做什么 <span class="badge lv1">入门</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>硬件光追能做的事按成本从低到高排：阴影 → AO → 镜面反射 → 漫反射 GI → 路径追踪。手机上只有前三行可行。核心认知：<b>“光追项目”≠“全屏光追”</b>，而是光栅化打底 + 少量光线补短板。</p>
+<p>把硬件光追能做的事按<b>成本从低到高</b>排，正好对应“每条像素/探针发几条光线”：</p>
+<div class="tw"><table>
+<tr><th style="width:18%">效果</th><th>每像素光线数</th><th>相干性</th><th>降噪需求</th><th>移动端可行性</th></tr>
+<tr><td><b>光追阴影</b></td><td>1（指向光源）</td><td>高</td><td>低（可加软阴影）</td><td class="c y">✓ 最可行</td></tr>
+<tr><td><b>光追 AO</b></td><td>几条（半球）</td><td>中</td><td>中</td><td class="c m">部分机型</td></tr>
+<tr><td><b>镜面反射</b></td><td>1～几条</td><td>高</td><td>低～中</td><td class="c y">✓ 可行</td></tr>
+<tr><td><b>漫反射 GI</b></td><td>几十～上百</td><td>低</td><td>高（必须时域+空域）</td><td class="c n">仅旗舰、实验性</td></tr>
+<tr><td><b>路径追踪</b></td><td>成百上千</td><td>低</td><td>极高</td><td class="c n">✗ 移动端不可行</td></tr>
+</table></div>
+<p>规律很清楚：<b>光线越少、越相干，越能在移动端跑</b>。所以移动端的“光追”几乎都落在前三行——阴影、AO、镜面反射，每像素只发 1～几条光线。漫反射 GI 和路径追踪在手机上基本是“高画质档的可选特性”或干脆不做。</p>
+
+<div class="box key"><div class="t">混合方案：光栅化主体 + 少量光线补短板</div>
+<p>这是移动端（乃至整个实时渲染）的现实形态。光栅化负责 90% 的画面（直接光、不透明表面、大部分间接光用探针/屏幕空间近似），硬件光追只挑“光栅化做不好、且值得花钱”的几块补：</p>
+<ul>
+<li><b>阴影</b>：Shadow Map 有走样和自遮挡问题，光追阴影更干净（尤其点光/多光源）。</li>
+<li><b>反射</b>：SSR 看不到屏幕外，反射捕获有视差错误，光追反射精确但贵，通常只对“高重要性区域”（近处、低粗糙度）开。</li>
+<li><b>探针 / GI 光线</b>：05 篇 DDGI 的探针光线、07 篇 Lumen 的屏幕探针光线，在支持光追的硬件上可以走 Ray Query 求交真实三角形，精度比 SDF/屏幕空间高。</li>
+</ul>
+<p>关键认知：<b>“光追项目”不等于“全屏光追”</b>。它更可能是“光栅化 + 在几个关键效果上插了少量硬件光线”。抓帧时（第 8 节）要确认的正是“光线用在哪、每像素几条”。</p></div>
+
+<h3 id="s5-1">5.1 拆开看：“打底 + 补刀”到底怎么实现</h3>
+<p class="lead"><span class="lab">这节在干嘛</span>“光栅化打底 + 少量光线补短板”听着像口号，落到代码上其实是一条固定的流水线：<b>光栅化先给每个像素建一份“档案”，光线只负责去问“撞到谁”，撞到之后再回档案里查颜色</b>。这一节把这条流水线拆成五步。</p>
+
+<p class="subh">第一步：光栅化打底，产出 GBuffer</p>
+<p>先照常跑一遍光栅化，把每个像素的“几何与材质档案”写进 GBuffer：世界坐标、法线、粗糙度、albedo、深度。这一步便宜、全覆盖、无噪声，是后面所有光线查询的“底账”。关键在于：<b>光线阶段不重新判断“这个像素是什么材质”，它只回答“从这个点往某个方向，撞到了什么”</b>。</p>
+
+<p class="subh">第二步：光线只做“查询”</p>
+<p>在各个 Pass 里按需插入光线。不同效果问的问题不一样，但都只问“撞到谁”：</p>
+<div class="tw"><table>
+<tr><th style="width:14%">补什么</th><th style="width:22%">光栅化打底给什么</th><th style="width:24%">光线问什么</th><th>命中后颜色从哪来</th></tr>
+<tr><td><b>阴影</b></td><td>Shadow Map（粗、有走样和自遮挡）</td><td>从着色点向光源发 1 条遮挡光线，只问“挡没挡”</td><td>不需要颜色，只要可见性 0/1</td></tr>
+<tr><td><b>反射</b></td><td>SSR + 反射捕获（屏幕外会丢失、有视差错误）</td><td>从像素沿反射方向发 1 条</td><td>命中点的场景颜色（常读上一帧，按运动矢量重投影）</td></tr>
+<tr><td><b>AO</b></td><td>GTAO / SSAO（只在屏幕内）</td><td>沿半球发几条，量遮挡距离</td><td>命中距离 → 可见性因子</td></tr>
+<tr><td><b>探针更新</b></td><td>—（探针本身要更新）</td><td>探针向四周发 N 条</td><td>命中点的直接光 + 已有探针（05 篇）</td></tr>
+</table></div>
+
+<p class="subh">第三步：命中之后必须“回查”，这是最费工的一步</p>
+<p>Ray Query 只回给你几个数字：实例号、图元号、重心坐标，<b>不带材质</b>（3.2 节已讲）。所以实现上必须自己维护“命中 → 颜色”的映射。最常用的做法是：</p>
+<ol>
+<li>用重心坐标在命中三角形上插值出世界坐标；</li>
+<li>把这个点投影回屏幕，查 GBuffer 拿 albedo / 法线 / 光照；</li>
+<li>投影落在屏幕外或背面时，回退到场景代理——Surface Cache、探针、cubemap 之类。</li>
+</ol>
+<p>这一步做不好，反射就会出现“边缘发黑”“物体背面取不到色”。它也是移动端 Ray Query 方案里工程量最大、最容易出 bug 的地方。</p>
+
+<p class="subh">第四步：光线少 → 必然有噪 → 靠时域累积</p>
+<p>每像素只发 1 条光线，单帧结果一定是有噪的。标准做法是每帧把光线方向随机旋转（蓝噪声或低差异序列），结果写进历史缓冲，再用运动矢量重投影累积（09 篇）。所以“少量光线”不是省事，而是<b>把成本从“每帧多发光线”换成了“跨帧累积 + 降噪”</b>：单帧便宜，代价是运动物体边缘容易拖影，需要额外的校验和钳制。</p>
+
+<p class="subh">第五步：按置信度合成</p>
+<p>最后把光线结果和光栅化结果按置信度混合：SSR 命中且可信就用 SSR，否则用光追反射，再否则用反射捕获，最后兜底天空。这就是 04 篇 4.4 的回退链，只是把“光追反射”插进了链条的中间一层。</p>
+
+<figure>
+<svg viewBox="0 0 760 200" width="760" xmlns="http://www.w3.org/2000/svg" font-family="sans-serif" font-size="12.5">
+  <defs><marker id="ar8" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8a93a6"/></marker></defs>
+  <rect x="0" y="0" width="760" height="200" fill="#fafbfc"/>
+  <rect x="8" y="34" width="132" height="66" rx="7" fill="#eceff4" stroke="#8a93a6"/>
+  <text x="74" y="56" text-anchor="middle" font-weight="700">① 光栅化打底</text>
+  <text x="74" y="74" text-anchor="middle" font-size="11" fill="#646a73">GBuffer：位置/法线</text>
+  <text x="74" y="89" text-anchor="middle" font-size="11" fill="#646a73">粗糙度/albedo/深度</text>
+
+  <rect x="160" y="34" width="132" height="66" rx="7" fill="#e6efff" stroke="#2448b8"/>
+  <text x="226" y="56" text-anchor="middle" font-weight="700">② 光线查询</text>
+  <text x="226" y="74" text-anchor="middle" font-size="11" fill="#646a73">Ray Query 只回答</text>
+  <text x="226" y="89" text-anchor="middle" font-size="11" fill="#646a73">“撞到哪个三角形”</text>
+
+  <rect x="312" y="34" width="132" height="66" rx="7" fill="#fff2d9" stroke="#e8930c"/>
+  <text x="378" y="56" text-anchor="middle" font-weight="700">③ 命中回查</text>
+  <text x="378" y="74" text-anchor="middle" font-size="11" fill="#646a73">投影回屏幕查 GBuffer</text>
+  <text x="378" y="89" text-anchor="middle" font-size="11" fill="#646a73">屏幕外→探针/cubemap</text>
+
+  <rect x="464" y="34" width="132" height="66" rx="7" fill="#fff2d9" stroke="#e8930c"/>
+  <text x="530" y="56" text-anchor="middle" font-weight="700">④ 时域累积</text>
+  <text x="530" y="74" text-anchor="middle" font-size="11" fill="#646a73">每帧随机转方向</text>
+  <text x="530" y="89" text-anchor="middle" font-size="11" fill="#646a73">重投影 + 降噪</text>
+
+  <rect x="616" y="34" width="136" height="66" rx="7" fill="#e5f6ec" stroke="#23985d"/>
+  <text x="684" y="56" text-anchor="middle" font-weight="700">⑤ 按置信度合成</text>
+  <text x="684" y="74" text-anchor="middle" font-size="11" fill="#646a73">SSR → 光追 → 捕获</text>
+  <text x="684" y="89" text-anchor="middle" font-size="11" fill="#646a73">→ 天空 的回退链</text>
+
+  <path d="M140 67 L158 67" stroke="#8a93a6" marker-end="url(#ar8)"/>
+  <path d="M292 67 L310 67" stroke="#8a93a6" marker-end="url(#ar8)"/>
+  <path d="M444 67 L462 67" stroke="#8a93a6" marker-end="url(#ar8)"/>
+  <path d="M596 67 L614 67" stroke="#8a93a6" marker-end="url(#ar8)"/>
+
+  <text x="380" y="130" text-anchor="middle" font-size="11.5" fill="#646a73">① 便宜、全覆盖、无噪；② 只补“光栅化做不好”的那部分；③ 是把光线结果接回画面的关键；④ 用时间换采样数</text>
+  <text x="380" y="152" text-anchor="middle" font-size="11.5" fill="#646a73">所以“少量光线”能成立的前提是：底账够准（①）、回查够稳（③）、时域够长（④）</text>
+  <text x="380" y="178" text-anchor="middle" font-size="11.5" fill="#8a93a6">每一步都能单独退化成纯光栅化方案，这就是混合管线可以按设备分档的原因</text>
+</svg>
+<figcaption>“打底 + 补刀”的像素级流水线。注意 ② 的产出不是颜色，而是“命中信息”；颜色要到 ③ 才补上。这也是为什么 3.2 节强调 Ray Query 只做求交、不做着色。</figcaption>
+</figure>
+
+
+<h2 id="s6" data-toc="6. 移动 GPU 光追现状">6. 移动 GPU 光追现状 <span class="badge b-mobile">移动端</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>手机 GPU 的光追现状：哪些芯片支持（6.0）、API 入口（6.1）、为什么以 Ray Query 为主（6.2）、持续光追会降频（6.3）、已上线的手游案例（6.4）。</p>
+<p>硬件光追在手机上不是“有没有”的问题，而是“哪些芯片有、能用到哪一步”的问题。截至 2026 年，支持硬件光追的移动 GPU 大致是这几家：</p>
+<div class="tw"><table>
+<tr><th style="width:20%">厂商 / 系列</th><th>光追能力</th><th>API 入口</th></tr>
+<tr><td><b>Arm Mali / Immortalis</b></td><td>Immortalis 系列（G715 起）带 RT 单元；Vulkan 硬件数据库中 Mali-G615 / G715 / G720 / G925 等设备已上报支持 ray_query，其中 G715 / G720 / G925 同时上报 ray_tracing_pipeline <span class="cite"><a href="#ref-gpuinfo">[9]</a></span></td><td>Vulkan <code>VK_KHR_ray_query</code></td></tr>
+<tr><td><b>Qualcomm Adreno</b></td><td>Adreno 7xx / 8xx 多数型号支持硬件光追；数据库中 Adreno 730 / 740 / 750 / 830 / 840 / 850 等已上报 ray_query，Adreno 830 / 840 / 850 等同时上报 ray_tracing_pipeline <span class="cite"><a href="#ref-gpuinfo">[9]</a></span></td><td>Vulkan <code>VK_KHR_ray_query</code></td></tr>
+<tr><td><b>Apple</b></td><td>A17 Pro 起（iPhone 15 Pro 系列）及 M3 起支持硬件光追 （Apple Newsroom：A17 Pro 2023-09、M3 2023-10-30）</td><td>Metal Ray Tracing（<code>MTLAccelerationStructure</code>）</td></tr>
+<tr><td><b>Imagination</b></td><td>部分 PowerVR / DX9 后续架构 <span class="conf">（需核对）</span></td><td>Vulkan</td></tr>
+</table></div>
+<p class="small">注意：同一厂商内“支持光追”也分等级——有的只支持 Ray Query（内联求交），有的连 RT Pipeline 都支持；有的 RT 单元性能强，有的只是“能用”。<b>选型时必须查具体芯片的扩展支持列表，不能只看“某系列支持光追”这种笼统说法。</b></p>
+
+<h3 id="s6-1">6.1 API 入口</h3>
+<p>Android 上几乎都走 Vulkan 的三个扩展。注意这三个在旗舰移动 GPU 上都能见到，差别在覆盖率与性能，而不在有 / 无：</p>
+<ul>
+<li><code>VK_KHR_acceleration_structure</code>：构建 BLAS / TLAS（所有光追的前提）。</li>
+<li><code>VK_KHR_ray_query</code>：内联求交，<b>移动端主力</b>。</li>
+<li><code>VK_KHR_ray_tracing_pipeline</code>：完整 RT Pipeline。旗舰移动 GPU 已支持，不是桌面专属；只是移动游戏基本不用（原因见 6.2）。</li>
+</ul>
+<p>Apple 走 Metal 的 <code>MTLAccelerationStructure</code> + <code>raytrace</code> 函数，体系独立于 Vulkan。UE 在 iOS 上通过 Metal 后端访问，在 Android 上通过 Vulkan 后端访问。</p>
+
+<h3 id="s6-2">6.2 为什么移动端以 Ray Query 为主</h3>
+<p>三个原因叠加：</p>
+<ol>
+<li><b>芯片覆盖</b>：中低端移动 GPU 往往只实现 Ray Query；旗舰 GPU 两者都有，但按 Vulkan 硬件数据库的 Android 上报，支持 RT Pipeline 的设备只占约 8%，支持 Ray Query 的约 26%<span class="cite"><a href="#ref-gpuinfo">[9]</a></span>。只写 Ray Query 能覆盖的机型多得多。</li>
+<li><b>成本模型匹配</b>：移动端光追是“少量光线补短板”（阴影、反射、探针），Ray Query 恰好开销最低、不需要 SBT 和递归。</li>
+<li><b>调度开销</b>：移动端 GPU 的管线切换成本相对更高，RT Pipeline 的 DispatchRays 开销占比大，少量光线时不划算。</li>
+</ol>
+
+<h3 id="s6-3">6.3 功耗与发热：持续光追的降频问题</h3>
+<p>这是移动端光追最容易被低估的代价。RT 单元是额外电路，持续发光线会显著增加功耗和发热。移动芯片的散热能力远不如 PC，<b>持续光追负载会触发降频</b>——前 30 秒帧率正常，之后 GPU 降频、帧率下滑。所以移动端光追通常：</p>
+<ul>
+<li><b>按设备分档</b>：只有旗舰机开，中低端回退到屏幕空间/烘焙。</li>
+<li><b>按场景开关</b>：室内/静态场景开，高速运动/室外关。</li>
+<li><b>限制光线数</b>：每像素 1～几条，绝不做全屏路径追踪。</li>
+<li><b>监控温度</b>：系统温度升高时主动降级。</li>
+</ul>
+<p>抓帧看单帧成本不够，<b>必须跑 30 秒以上看温度曲线和帧率衰减</b>，才能判断光追在目标机型上是否可持续。</p>
+
+<h3 id="s6-4">6.4 已上线的手游案例</h3>
+<p>公开资料里，移动端用硬件光追的手游还不多，且多数是“高画质档可选”。已知的方向包括：部分旗舰机型的 3A 移植/原生手游在反射和阴影上启用 Ray Query；一些引擎（UE、Unity）的移动端 demo 展示了光追反射。<span class="conf">（具体游戏名单与它们用光追做了什么，需收集公开资料后补充，见待核实清单）</span>。对工程实践来说，比“谁用了”更重要的是<b>“它们每像素发几条、用在哪”</b>——这决定了成本模型，也决定了你能不能在自己的作品里复制。</p>
+<p>有两份公开分享把这个问题讲到了 Pass 和参数级别，补充材料里写了精读：<a href="../补充材料/GDC24-ArenaBreakout-RayQuery.html">《暗区突围》手游的 Ray Query 反射、软阴影与 AO</a>（GDC 2024，UE 4.26）和 <a href="../补充材料/GDC25-Inline-RT-Shadow-AO.html">移动端 Inline RT 阴影与 AO</a>（GDC 2025，《Tarisland》，UE 4.27）。两者都用 Ray Query，按每像素约一条光线做阴影 / AO，再把加速结构按距离裁剪、限流。两套方案的逐项对比见 <a href="../补充材料/移动端RayQuery两种方案对比.html">移动端 Ray Query 两种方案对比</a>。</p>
+
+<h2 id="s7" data-toc="7. UE 中的硬件光追">7. UE 中的硬件光追 <span class="badge lv3">深入</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>UE 里怎么开硬件光追、它和 Lumen HWRT 的关系（7.1）、平台支持（7.2）、源码位置（7.3）。<span class="skip">需要接 UE 时再回来。</span></p>
+<div class="adv"><span class="adv-label">进阶</span>
+<p>UE 里硬件光追的入口是项目设置里的 <b>Support Hardware Ray Tracing</b>（Project Settings &gt; Engines &gt; Rendering）。打开后，UE 会在支持光追的 RHI 上构建加速结构，并让 Lumen 等系统切换到硬件追踪路径（Lumen HWRT）。</p>
+
+<h3 id="s7-1">7.1 与 Lumen HWRT 的关系</h3>
+<p>07 篇讲过 Lumen 有两种追踪后端：软件追踪（SWRT，用 HZB+SDF 步进）和硬件追踪（HWRT，用 Ray Query 求交真实三角形）。<b>HWRT 就是 Lumen 对硬件光追的封装</b>：Lumen 的屏幕探针、Radiance Cache 光线，在支持光追的硬件上走 Ray Query，精度比 SWRT 高（能命中屏幕外、薄墙后的真实几何），但成本也更高。所以“开 Lumen + 开硬件光追”= Lumen HWRT，是桌面端高画质档的常见组合。</p>
+
+<h3 id="s7-2">7.2 平台与 RHI 支持</h3>
+<p>按 UE5 官方文档：Lumen Technical Details 列出的硬件光追要求是 Windows 10 + DX12 或 Linux + Vulkan，其中“性能可用”的硬件光追只列了 Windows 10 DX12、PS5、Xbox Series S/X 和 Switch 2；Hardware Ray Tracing 文档把 Vulkan 光追标为实验性（Linux / Windows，SM6），没有列出 macOS 或移动平台。<b>移动渲染器（Mobile Renderer）不支持硬件光追</b>——这是关键限制。Android 上 Lumen 只在桌面渲染器（Vulkan SM5）下运行（07 篇第 10 节讲过这条路线），而“桌面渲染器 + Ray Query”并不在官方列出的硬件光追平台里，桌面渲染器在手机上开销也很大。所以“移动端 + UE + 硬件光追”是一条很窄、且非官方支持的路：旗舰机 + 桌面渲染器 + Vulkan + Ray Query，需要自行验证或改引擎。</p>
+
+<h3 id="s7-3">7.3 源码地图</h3>
+<p>UE 的硬件光追代码集中在渲染器的 <code>RayTracing</code> 目录，阅读入口：</p>
+<ul>
+<li><b>加速结构管理</b>：<code>Engine/Source/Runtime/Renderer/Private/RayTracing/</code> 下的 BLAS/TLAS 构建与更新（对应 2.3 节的 Build/Refit）。</li>
+<li><b>光追着色器</b>：<code>Engine/Shaders/Private/RayTracing/</code>，含 Ray Query 封装和 Lumen HWRT 的探针光线。</li>
+<li><b>Ray Query 封装</b>：UE 对 Vulkan <code>VK_KHR_ray_query</code> 和 DXR <code>RayQuery</code> 的统一封装，上层系统（Lumen、光追阴影）通过它发光线。</li>
+</ul>
+<p class="small">目录已在 UE 4.27 源码核对（如 RayTracing/RayTracingShadows.cpp、RayTracingReflections.cpp、RayTracingGlobalIllumination.cpp）；UE5 的具体文件名以所用引擎版本为准。</p>
+</div>
+
+<h2 id="s8" data-toc="8. 抓帧时它长什么样">8. 抓帧时它长什么样 <span class="sec-lv cap">抓帧</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>在抓帧里认出硬件光追：找 BuildAccelerationStructure、DispatchRays，以及 shader 里含 TraceRay 的 compute dispatch。<span class="skip">需要看抓帧时再回来。</span></p>
+<p>抓帧时，硬件光追有非常明确的识别特征，比屏幕空间技术好认得多：</p>
+<div class="tw"><table>
+<tr><th style="width:30%">特征</th><th>长什么样</th><th>说明</th></tr>
+<tr><td><b>加速结构构建</b></td><td>命令名含 <code>BuildAccelerationStructure</code> / <code>BuildBLAS</code> / <code>BuildTLAS</code>，或 Vulkan 的 <code>vkBuildAccelerationStructures</code></td><td>对应 2.3 节的 Build/Refit。静态场景一帧里可能没有（只构建一次），动态场景每帧有 TLAS Refit</td></tr>
+<tr><td><b>RT Pipeline 发射</b></td><td><code>DispatchRays</code> / <code>vkCmdTraceRays</code></td><td>完整 RT Pipeline 的标志。移动端少见</td></tr>
+<tr><td><b>Ray Query 内联</b></td><td>没有独立的 DispatchRays，而是某个 <b>compute Dispatch</b> 的 shader 里含 <code>TraceRay</code> / <code>rayQuery</code> 指令</td><td>移动端主力。要展开 compute shader 才能看到光线发射</td></tr>
+<tr><td><b>加速结构资源</b></td><td>资源类型 <code>AccelerationStructure</code> / <code>RAY_TRACING_ACCELERATION_STRUCTURE</code></td><td>BLAS/TLAS 的显存占用，对应 2.4 节的内存账</td></tr>
+</table></div>
+<p><b>工具支持差异</b>（这点很实际，选错工具会看不到光追）：</p>
+<ul>
+<li><b>RenderDoc</b>：支持 DXR 和 Vulkan RT 的抓帧，能看到加速结构构建和 DispatchRays；对 Ray Query 内联光线，需要展开 compute shader 看指令。移动端（Vulkan）支持相对完整。</li>
+<li><b>Nsight Graphics / Systems</b>：NVIDIA 平台最强，能看 RT 单元利用率、光线发散度（对应第 4 节的相干性分析）。</li>
+<li><b>Arm Performance Studio / Mali 工具</b>：Arm 移动 GPU 的光追分析，能看 RT 单元负载。</li>
+<li><b>Qualcomm Snapdragon Profiler</b>：Adreno 平台，光追支持随版本增强。</li>
+</ul>
+<p><b>抓帧时的关键问题清单</b>（直接对应本篇内容）：</p>
+<ol>
+<li>有没有 <code>BuildAccelerationStructure</code>？每帧都有还是只有加载时？→ 判断动态性成本（2.3 节）。</li>
+<li>光线是 <code>DispatchRays</code> 还是 compute 内联？→ 判断 RT Pipeline 还是 Ray Query（3.3 节）。</li>
+<li>展开 compute shader，每线程发几条光线、方向怎么来的？→ 判断用在哪（阴影/反射/探针）和相干性（第 4、5 节）。</li>
+<li>加速结构资源多大？→ 判断显存占用（2.4 节）。</li>
+</ol>
+
+<h2 id="s9">9. 小结</h2>
+<p class="lead"><span class="lab">这节在干嘛</span>全篇要点回顾。</p>
+<div class="box key"><div class="t">三句话记住硬件光追</div>
+<ol>
+<li><b>它只解决“求交”</b>：硬件 RT 单元 + BVH 把“光线碰哪个三角形”变便宜，但发多少条、命中点怎么着色、噪声怎么压，都是上层方案的事。</li>
+<li><b>成本由“光线数 × 相干性”决定</b>：相干光线（阴影、镜面反射）便宜，非相干光线（GI、路径追踪）贵。移动端只玩得起前者，所以是“光栅化打底 + 少量 Ray Query 补短板”。</li>
+<li><b>动态性是隐藏成本</b>：静态场景 Build 一次几乎免费，形变/骨骼动画要每帧重建 BLAS，最贵。代理网格、实例化、低频更新都是为压这个成本。</li>
+</ol></div>
+<p><b>衔接 09 篇</b>：本篇反复出现一个词——“光线少 → 噪声大”。硬件光追让“每像素 1～几条光线”成为可能，但 1～几条光线的结果必然是噪声的。<b>怎么把噪声压下去，是另一半工作</b>：时域累积、空域滤波、SVGF、ReSTIR。这正是 09 篇的主题。可以说，08 篇决定了“能发多少条光线”，09 篇决定了“这么少的光线能不能用”。</p>
+
+<h2 id="demo">计划的交互演示</h2>
+<p class="lead"><span class="lab">这节在干嘛</span>这一节是<b>计划中的交互演示</b>（二维 BVH 遍历），目前还没有实现，可以先跳过。</p>
+<ul class="plan">
+<li><b>二维 BVH 遍历</b>：显示一条光线访问了哪些节点，对比暴力求交的测试次数；移动物体观察 Refit 后包围盒变松</li>
+</ul>
+
+<h2 id="refs">参考源</h2>
+<ol class="refs">
+<li><span class="src doc">官方文档</span>[1] Khronos. <i>Vulkan Ray Tracing</i>：<code>VK_KHR_acceleration_structure</code>、<code>VK_KHR_ray_query</code>、<code>VK_KHR_ray_tracing_pipeline</code>. <a href="https://registry.khronos.org/vulkan/specs/latest/man/html/VK_KHR_ray_query.html">registry.khronos.org</a></li>
+<li><span class="src doc">官方文档</span>[2] Microsoft. <i>DirectX Raytracing (DXR) Functional Spec</i>. <a href="https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html">microsoft.github.io/DirectX-Specs</a></li>
+<li><span class="src book">书籍</span>[3] Eric Haines, Tomas Akenine-Möller (eds.). <i>Ray Tracing Gems</i>（2019）与 <i>Ray Tracing Gems II</i>（2021），免费电子版. <a href="https://www.realtimerendering.com/raytracinggems/">realtimerendering.com/raytracinggems</a></li>
+<li id="ref-pbrt"><span class="src book">书籍</span>[4] Pharr, Jakob, Humphreys. <i>Physically Based Rendering</i>, 4th ed. 第 7 章（BVH 与 SAH）. <a href="https://pbr-book.org/4ed/contents">pbr-book.org/4ed</a></li>
+<li><span class="src doc">官方文档</span>[5] Arm. <i>Ray tracing best practices</i>（Mali / Immortalis 开发者文档）<span class="conf">（待核对页面）</span></li>
+<li><span class="src doc">官方文档</span>[6] Qualcomm. <i>Adreno GPU 光线追踪开发指南</i> <span class="conf">（待核对页面）</span></li>
+<li><span class="src doc">官方文档</span>[7] Apple. <i>Metal Ray Tracing</i>（Accelerating ray tracing using Metal）. <a href="https://developer.apple.com/documentation/metal/accelerating-ray-tracing-using-metal">developer.apple.com</a></li>
+<li><span class="src ue">UE 源码</span>[8] <code>Engine/Source/Runtime/Renderer/Private/RayTracing/</code>、<code>Engine/Shaders/Private/RayTracing/</code>（UE 4.27 源码已核对）</li>
+<li id="ref-gpuinfo"><span class="src doc">数据库</span>[9] Sascha Willems. <i>Vulkan Hardware Database</i>：Android 设备扩展覆盖率（<code>VK_KHR_ray_query</code> / <code>VK_KHR_ray_tracing_pipeline</code>，2026-12 查询）. <a href="https://vulkan.gpuinfo.org/listdevicescoverage.php?extension=VK_KHR_ray_tracing_pipeline&platform=android">vulkan.gpuinfo.org</a></li>
+</ol>
+
+<div class="pager">
+  <a href="../07-lumen/index.html"><small>上一篇</small>07 Lumen 专篇</a>
+  <a class="next" href="../09-denoise-temporal/index.html"><small>下一篇</small>09 降噪与时域复用</a>
+</div>
+</main>
+</div>
+<script>
+/* ===== 二维 BVH 遍历演示 ===== */
+(function () {
+  var cv = document.getElementById('bvh');
+  if (!cv) return;
+  var g = giCanvas(cv, 380);
+  var ctx = g.ctx, W = g.w, H = g.h;
+
+  // 物体（E 可拖动）
+  var objs = {
+    A: { x: 120, y: 120, w: 60, h: 60 },
+    B: { x: 120, y: 220, w: 60, h: 60 },
+    C: { x: 260, y: 170, w: 60, h: 60 },
+    D: { x: 420, y: 120, w: 60, h: 60 },
+    E: { x: 420, y: 240, w: 60, h: 60 }
+  };
+  var order = ['A', 'B', 'C', 'D', 'E'];
+
+  // BVH 拓扑（固定，Refit 只重算盒子不改结构）
+  var nodes = [
+    { id: 0, kids: [1, 4], items: null },   // 根 {A,B,C,D,E}
+    { id: 1, kids: [2, 3], items: null },   // {A,B,C}
+    { id: 2, kids: null, items: ['A', 'B'] },
+    { id: 3, kids: null, items: ['C'] },
+    { id: 4, kids: null, items: ['D', 'E'] }
+  ];
+  function nodeItems(n) {
+    if (n.items) return n.items.slice();
+    var r = []; (n.kids || []).forEach(function (k) { r = r.concat(nodeItems(nodes[k])); }); return r;
+  }
+  function aabb(items) {
+    var minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9;
+    items.forEach(function (it) { var o = objs[it];
+      minx = Math.min(minx, o.x); miny = Math.min(miny, o.y);
+      maxx = Math.max(maxx, o.x + o.w); maxy = Math.max(maxy, o.y + o.h); });
+    return { minx: minx, miny: miny, maxx: maxx, maxy: maxy };
+  }
+  function refit() { nodes.forEach(function (n) { n.box = aabb(nodeItems(n)); }); }
+  refit();
+
+  var origin = { x: 40, y: 150 }, ang = 0;
+  function rayDir() { var r = ang * Math.PI / 180; return { x: Math.cos(r), y: Math.sin(r) }; }
+
+  // 2D slab 求交
+  function slab(o, d, b) {
+    var tmin = -1e9, tmax = 1e9;
+    var ax = [[o.x, d.x, b.minx, b.maxx], [o.y, d.y, b.miny, b.maxy]];
+    for (var i = 0; i < 2; i++) {
+      var p = ax[i][0], dd = ax[i][1], mn = ax[i][2], mx = ax[i][3];
+      if (Math.abs(dd) < 1e-8) { if (p < mn || p > mx) return null; }
+      else {
+        var t1 = (mn - p) / dd, t2 = (mx - p) / dd; if (t1 > t2) { var tt = t1; t1 = t2; t2 = tt; }
+        tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if (tmin > tmax) return null;
+      }
+    }
+    return { tmin: tmin, tmax: tmax };
+  }
+
+  function trace() {
+    var d = rayDir(), visited = [], tmin = 1e9, stack = [0];
+    while (stack.length) {
+      var ni = stack.pop(), n = nodes[ni];
+      var h = slab(origin, d, n.box);
+      if (!h || h.tmin > tmin) continue;          // 剪枝：盒子在已知最近命中之后
+      visited.push(ni);
+      if (n.kids) {
+        // 左子先访问（后压栈），让命中更早出现、剪枝更狠
+        for (var k = n.kids.length - 1; k >= 0; k--) stack.push(n.kids[k]);
+      } else {
+        n.items.forEach(function (it) { var o = objs[it];
+          var b = { minx: o.x, miny: o.y, maxx: o.x + o.w, maxy: o.y + o.h };
+          var hh = slab(origin, d, b);
+          if (hh && hh.tmin > 0 && hh.tmin < tmin) tmin = hh.tmin;
+        });
+      }
+    }
+    // 命中物体（用最终 tmin 反查）
+    var best = null, bestT = 1e9;
+    order.forEach(function (it) { var o = objs[it];
+      var b = { minx: o.x, miny: o.y, maxx: o.x + o.w, maxy: o.y + o.h };
+      var hh = slab(origin, d, b);
+      if (hh && hh.tmin > 0 && hh.tmin < bestT) { bestT = hh.tmin; best = it; }
+    });
+    return { visited: visited, hit: best, t: bestT };
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    var showBox = document.getElementById('bvh-b').checked;
+    var res = trace(), vset = {}; res.visited.forEach(function (i) { vset[i] = 1; });
+    if (showBox) nodes.forEach(function (n) {
+      var b = n.box, act = vset[n.id];
+      ctx.beginPath(); ctx.rect(b.minx - 4, b.miny - 4, (b.maxx - b.minx) + 8, (b.maxy - b.miny) + 8);
+      if (act) { ctx.fillStyle = 'rgba(35,152,93,.12)'; ctx.fill(); ctx.strokeStyle = '#23985d'; ctx.lineWidth = 1.5; }
+      else { ctx.strokeStyle = 'rgba(138,147,166,.5)'; ctx.lineWidth = 1; }
+      ctx.stroke();
+    });
+    order.forEach(function (it) { var o = objs[it];
+      ctx.fillStyle = it === 'E' ? 'rgba(232,147,12,.25)' : 'rgba(185,192,204,.5)';
+      ctx.strokeStyle = it === 'E' ? '#e8930c' : '#8c94a3'; ctx.lineWidth = 1.5;
+      ctx.fillRect(o.x, o.y, o.w, o.h); ctx.strokeRect(o.x, o.y, o.w, o.h);
+      ctx.fillStyle = '#4a5160'; ctx.font = '13px sans-serif';
+      ctx.fillText(it, o.x + o.w / 2 - 4, o.y + o.h / 2 + 4);
+    });
+    var d = rayDir(), endX, endY;
+    if (res.hit && res.t < 1e8) { endX = origin.x + d.x * res.t; endY = origin.y + d.y * res.t; }
+    else { endX = origin.x + d.x * 800; endY = origin.y + d.y * 800; }
+    ctx.beginPath(); ctx.moveTo(origin.x, origin.y); ctx.lineTo(endX, endY);
+    ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(origin.x, origin.y, 4, 0, 7); ctx.fillStyle = '#e5484d'; ctx.fill();
+    if (res.hit) { ctx.beginPath(); ctx.arc(endX, endY, 5, 0, 7); ctx.fillStyle = '#e5484d'; ctx.fill(); }
+    document.getElementById('bvh-out').textContent =
+      'BVH 访问节点 ' + res.visited.length + ' / ' + nodes.length + '　暴力测试物体 ' + order.length + ' 个　命中：' + (res.hit || '无（Miss）');
+  }
+
+  var aEl = document.getElementById('bvh-a');
+  aEl.addEventListener('input', function () { ang = +aEl.value; document.getElementById('bvh-a-v').textContent = ang + '°'; draw(); });
+  document.getElementById('bvh-b').addEventListener('change', draw);
+
+  var dragging = false;
+  function pos(e) { var r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  cv.addEventListener('pointerdown', function (e) { var p = pos(e), o = objs.E;
+    if (p.x >= o.x && p.x <= o.x + o.w && p.y >= o.y && p.y <= o.y + o.h) { dragging = true; cv.setPointerCapture(e.pointerId); } });
+  cv.addEventListener('pointermove', function (e) { if (!dragging) return; var p = pos(e), o = objs.E;
+    o.x = Math.max(0, Math.min(W - o.w, p.x - o.w / 2)); o.y = Math.max(0, Math.min(H - o.h, p.y - o.h / 2));
+    refit(); draw(); });
+  cv.addEventListener('pointerup', function () { dragging = false; });
+  draw();
+})();
+</script>
+</body>
+</html>

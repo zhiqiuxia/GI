@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>10 混合管线实战 · GI 知识库</title>
+<style>
+/* GI 知识库 · 公共样式（无外部依赖，可离线打开） */
+:root{
+  --bg:#f6f7f9;--card:#fff;--fg:#1f2329;--muted:#646a73;--line:#e3e6eb;
+  --accent:#3370ff;--accent-soft:#eef3ff;--teal:#0f9d9a;--warn:#e8930c;--bad:#e5484d;--good:#23985d;--purple:#7c4ddb;
+  --code-bg:#1d2130;--code-fg:#e4e7ef;--side:268px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.78 -apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+
+/* 顶栏 */
+.topbar{position:sticky;top:0;z-index:30;height:52px;display:flex;align-items:center;gap:14px;padding:0 20px;
+  background:rgba(255,255,255,.93);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.topbar .home{font-weight:700;color:var(--fg);white-space:nowrap}
+.topbar .cur{color:var(--muted);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar .spacer{flex:1}
+.mode-toggle{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13px}
+.mode-toggle button{border:0;background:#fff;padding:5px 12px;cursor:pointer;color:var(--muted)}
+.mode-toggle button.on{background:var(--accent);color:#fff}
+
+/* 布局 */
+.layout{display:grid;grid-template-columns:var(--side) minmax(0,1fr);max-width:1300px;margin:0 auto}
+nav.toc{position:sticky;top:52px;height:calc(100vh - 52px);overflow:auto;padding:24px 10px 40px 18px;font-size:13.5px;border-right:1px solid var(--line)}
+nav.toc .toc-title{font-weight:700;color:var(--fg);margin:0 8px 8px}
+nav.toc a{display:block;color:var(--muted);padding:3px 8px;border-radius:6px;line-height:1.5;margin:1px 0}
+nav.toc a.h3{padding-left:22px;font-size:12.5px}
+nav.toc a.active{color:var(--accent);background:var(--accent-soft)}
+nav.toc a:hover{text-decoration:none;color:var(--fg)}
+main{padding:34px 52px 90px;max-width:960px;min-width:0}
+@media (max-width:960px){.layout{grid-template-columns:1fr}nav.toc{display:none}main{padding:22px 16px 60px}}
+
+/* 标题与正文 */
+h1{font-size:31px;line-height:1.32;margin:0 0 6px}
+.subtitle{color:var(--muted);margin:0 0 18px;font-size:15px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:20px}
+h2{font-size:23px;line-height:1.4;margin:52px 0 12px;padding-top:14px;border-top:1px solid var(--line)}
+h3{font-size:18.5px;margin:30px 0 8px}
+h4{font-size:16px;margin:22px 0 6px}
+.subh{font-size:16px;font-weight:700;margin:22px 0 6px;color:#0f1115}
+p{margin:11px 0}
+ul,ol{padding-left:24px;margin:10px 0}
+li{margin:4px 0}
+strong{color:#0f1115}
+hr{border:0;border-top:1px dashed var(--line);margin:28px 0}
+code{font-family:"JetBrains Mono","Cascadia Code",Consolas,monospace;font-size:.87em;background:#eceff4;padding:1px 5px;border-radius:4px;word-break:break-word}
+pre{background:var(--code-bg);color:var(--code-fg);padding:16px 18px;border-radius:10px;overflow:auto;font-size:13px;line-height:1.62;position:relative;margin:14px 0}
+pre code{background:none;padding:0;color:inherit;font-size:inherit;word-break:normal}
+pre .cm{color:#7f8aa3}pre .kw{color:#c792ea}pre .fn{color:#82aaff}pre .nu{color:#f78c6c}
+pre .copy{position:absolute;top:8px;right:8px;font-size:12px;border:1px solid #3a4157;background:#262b3d;color:#c6cbe0;border-radius:6px;padding:2px 8px;cursor:pointer;opacity:.75}
+pre .copy:hover{opacity:1}
+.codehead{font-size:12.5px;color:var(--muted);margin:16px 0 -8px;font-family:Consolas,monospace}
+
+/* 徽章 */
+.badge{display:inline-block;font-size:12px;padding:0 9px;border-radius:10px;line-height:22px;background:#eceff4;color:#4a5160}
+.lv1{background:#e5f6ec;color:#16774a}.lv2{background:#fff2d9;color:#9a5d00}.lv3{background:#fde7e7;color:#b42318}
+.b-mobile{background:#f1eaff;color:#5b2fb8}
+
+/* 信息框 */
+.box{border-radius:10px;padding:13px 18px;margin:18px 0;border:1px solid var(--line);background:var(--card)}
+.box>.t{font-weight:700;margin-bottom:4px}
+.box p:first-of-type{margin-top:4px}
+.box ul{margin:6px 0}
+.tldr{border-left:4px solid var(--accent);background:#f2f6ff}
+.analogy{border-left:4px solid var(--teal);background:#eefaf9}
+.warn{border-left:4px solid var(--warn);background:#fff8ec}
+.mobile{border-left:4px solid var(--purple);background:#f6f1ff}
+.capture{border-left:4px solid var(--good);background:#eefaf3}
+.key{border-left:4px solid var(--bad);background:#fff4f4}
+
+/* 小白引导层：“先读这个”框 + 每节引导句 */
+.beginner{border-left:4px solid #d9730a;background:#fff9ee}
+.beginner>.t{font-size:17px;margin-bottom:10px}
+.beginner .bsec{margin:12px 0 6px;font-weight:700;font-size:14.5px;color:#9a4d00;letter-spacing:.3px}
+.beginner .bsec:first-of-type{margin-top:2px}
+.beginner .steps{list-style:none;padding:0;margin:6px 0}
+.beginner .steps li{position:relative;padding-left:34px;margin:8px 0;line-height:1.7}
+.beginner .steps li .k{position:absolute;left:0;top:1px;width:24px;height:24px;border-radius:50%;background:#d9730a;color:#fff;font-size:13px;font-weight:700;text-align:center;line-height:24px}
+.beginner .steps li b{color:#0f1115}
+.beginner .remember{margin-top:10px;padding:10px 14px;background:#fff;border:1px dashed #e3b276;border-radius:8px;font-size:15px}
+.beginner .remember b{color:#b45309}
+table.gloss{font-size:13.5px;margin:6px 0 4px}
+table.gloss th{background:#fff3dd}
+table.gloss td:first-child{white-space:nowrap;font-weight:600}
+table.gloss td:last-child{color:var(--muted);font-size:12.5px;white-space:nowrap}
+.beginner .howto{font-size:14px;line-height:1.75}
+.beginner .howto .must{color:#b42318;font-weight:700}
+.beginner .howto .skip{color:var(--muted)}
+.lead{position:relative;margin:0 0 14px;padding:6px 0 6px 14px;color:var(--muted);font-size:14.5px;line-height:1.7;border-left:3px solid #d0d5dd}
+.lead b{color:#3b414d}
+.lead .lab{display:inline-block;font-size:11.5px;font-weight:700;color:#fff;background:#8a919e;border-radius:4px;padding:0 6px;line-height:18px;vertical-align:2px;margin-right:6px;letter-spacing:.5px}
+
+/* 公式拆解块：紧跟在 .eq 之后，五段式 */
+.fx{margin:10px 0 18px;padding:14px 18px 12px;border:1px solid #d9d0f0;border-left:4px solid var(--purple);border-radius:10px;background:#faf8fe;font-size:15px}
+.fx>.t{font-size:15px;font-weight:700;color:var(--purple);margin-bottom:8px;letter-spacing:.3px}
+.fx .q{margin:0 0 10px;color:#3b414d}
+.fx .q b{color:var(--fg)}
+.fx .fs{margin:12px 0 5px;font-weight:700;font-size:13.5px;color:#5b3aa6;letter-spacing:.3px}
+.fx .fs .n{display:inline-block;min-width:20px;height:20px;line-height:20px;text-align:center;border-radius:50%;background:var(--purple);color:#fff;font-size:12px;margin-right:6px;vertical-align:1px}
+.fx table.sym{font-size:13.5px;margin:4px 0 2px;width:100%}
+.fx table.qa3{font-size:13.5px;margin:4px 0 2px;width:100%;table-layout:fixed}
+.fx table.qa3 th{white-space:normal}
+.fx table.qa3 td{white-space:normal;word-break:normal;overflow-wrap:anywhere}
+.fx table.qa3 col.c1{width:20%}
+.fx table.qa3 col.c2{width:44%}
+.fx table.qa3 col.c3{width:36%}
+.fx table.sym th{background:#efe9f9;text-align:left}
+.fx table.sym td:first-child{white-space:nowrap;font-weight:600;font-family:Cambria,"Times New Roman",serif;font-size:14.5px}
+.fx table.sym td:nth-child(2){color:var(--muted);white-space:nowrap}
+.fx .deriv{margin:6px 0;padding:9px 12px;background:#fff;border:1px dashed #cfc3ea;border-radius:8px;line-height:1.85;font-size:14.5px}
+.fx .deriv .st{display:block;margin:3px 0}
+.fx .deriv .st .ar{color:var(--purple);font-weight:700;margin:0 8px}
+.fx .deriv .why{display:block;color:var(--muted);font-size:13px;margin:2px 0 6px 22px}
+.fx .calc{margin:6px 0;padding:9px 12px;background:#fff;border:1px dashed #cfc3ea;border-radius:8px;line-height:1.85;font-size:14.5px}
+.fx .calc .res{color:#b45309;font-weight:700}
+.fx .qa{margin:6px 0 0}
+.fx .qa p{margin:6px 0;font-size:14px;line-height:1.75}
+.fx .qa p b{color:#5b3aa6}
+.fx .hint{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.fx sub,.fx sup{font-size:.72em}
+
+/* 进阶内容：入门模式下隐藏 */
+.adv{position:relative}
+.adv-label{display:inline-block;font-size:12px;color:#b42318;background:#fde7e7;border-radius:4px;padding:0 6px;margin-bottom:4px}
+body.simple .adv{display:none}
+.simple-hint{display:none;font-size:13px;color:var(--muted);background:#fff;border:1px dashed var(--line);border-radius:8px;padding:6px 12px;margin:10px 0}
+body.simple .simple-hint{display:block}
+
+/* 表格 */
+.tw{overflow-x:auto;margin:14px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;background:var(--card)}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top;line-height:1.6}
+th{background:#f1f3f6;font-weight:600;white-space:nowrap}
+td.c,th.c{text-align:center}
+.y{color:var(--good);font-weight:700}.n{color:var(--bad);font-weight:700}.m{color:var(--warn);font-weight:700}
+
+/* 图与公式 */
+figure{margin:20px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;text-align:center}
+figure svg{max-width:100%;height:auto}
+figcaption{color:var(--muted);font-size:13.5px;margin-top:8px;text-align:center}
+.eq{overflow-x:auto;text-align:center;padding:12px 8px;margin:14px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:1.12em}
+math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math",serif}
+.eq-legend{font-size:14px;margin-top:6px}
+.eq-legend span{display:inline-block;margin:2px 10px}
+
+/* 交互演示 */
+.demo{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:22px 0}
+.demo .demo-title{font-weight:700;margin-bottom:4px}
+.demo .demo-desc{color:var(--muted);font-size:14px;margin-bottom:10px}
+.demo canvas{width:100%;display:block;border-radius:8px;background:#0f1320}
+.demo .ctrl{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;margin-top:12px;font-size:14px}
+.demo .ctrl label{display:flex;align-items:center;gap:8px}
+.demo .ctrl input[type=range]{width:150px}
+.demo .ctrl button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 12px;cursor:pointer}
+.demo .ctrl button:hover{border-color:var(--accent);color:var(--accent)}
+.demo .readout{font-family:Consolas,monospace;font-size:13px;color:var(--fg);background:#f3f5f8;border-radius:6px;padding:6px 10px;margin-top:10px;white-space:pre-wrap}
+
+/* 参考源 */
+.refs{list-style:none;padding-left:0}
+.refs li{margin:8px 0;padding-left:0;line-height:1.6}
+.src{display:inline-block;font-size:11.5px;padding:0 6px;border-radius:4px;margin-right:6px;line-height:19px;vertical-align:1px}
+.src.doc{background:#e6efff;color:#2448b8}.src.paper{background:#f1e6ff;color:#6b21a8}.src.code{background:#e3f6eb;color:#12693b}
+.src.ue{background:#fff0dd;color:#924700}.src.blog{background:#eceff4;color:#4d5562}.src.book{background:#e0f4f4;color:#0b6b69}
+.conf{font-size:12px;color:var(--muted)}
+.cite{font-size:12px;vertical-align:super;margin-left:1px}
+
+/* 分页 */
+.pager{display:flex;justify-content:space-between;gap:16px;margin-top:60px}
+.pager a{flex:1;border:1px solid var(--line);border-radius:10px;padding:12px 16px;background:var(--card);color:var(--fg)}
+.pager a:hover{border-color:var(--accent);text-decoration:none}
+.pager a small{display:block;color:var(--muted)}
+.pager a.next{text-align:right}
+.pager a.todo{opacity:.55;pointer-events:none}
+
+/* 首页卡片 */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;margin:18px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;color:var(--fg);display:block}
+.card:hover{border-color:var(--accent);text-decoration:none;box-shadow:0 2px 10px rgba(51,112,255,.08)}
+.card .no{font-family:Consolas,monospace;color:var(--accent);font-weight:700}
+.card .ti{font-weight:700;margin:2px 0 4px}
+.card .de{font-size:13.5px;color:var(--muted);line-height:1.6}
+.card.todo{opacity:.6}
+.card .st{float:right;font-size:12px}
+.st-done{color:var(--good)}.st-todo{color:var(--muted)}
+
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media (max-width:760px){.two{grid-template-columns:1fr}.three{grid-template-columns:1fr}}
+.small{font-size:13.5px;color:var(--muted)}
+kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:12px;background:#fff}
+
+/* 框架稿：章节结构与要点，正文待补 */
+.badge.draft{background:#fff;border:1px dashed #b8bfcc;color:#646a73;line-height:20px}
+.draft-note{border:1px dashed #c9ced8;background:#fbfbfc;border-radius:10px;padding:10px 16px;margin:16px 0;font-size:14px;color:var(--muted)}
+.draft-note b{color:var(--fg)}
+ul.plan{list-style:none;padding-left:2px;margin:6px 0 4px}
+ul.plan li{position:relative;padding-left:18px;color:#3b414d;margin:3px 0}
+ul.plan li::before{content:"▸";position:absolute;left:2px;color:var(--accent)}
+.sec-lv{display:inline-block;font-size:12px;font-weight:600;line-height:20px;vertical-align:3px;margin-left:8px;padding:0 8px;border-radius:10px}
+.sec-lv.cap{background:#e3f6eb;color:#12693b}.sec-lv.demo{background:#e6efff;color:#2448b8}
+.pos-table th{width:16%}
+.pos-table td ul{margin:0;padding-left:18px}
+.st-draft{color:var(--warn)}
+.card.draft{border-style:dashed}
+.outline-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin:16px 0}
+.outline-grid .ol{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+.outline-grid .ol.draft{border-style:dashed}
+.outline-grid .ol .hd{font-weight:700;margin-bottom:4px}
+.outline-grid .ol .hd small{font-weight:400;margin-left:6px}
+.outline-grid .ol ul{list-style:none;padding:0;margin:0;font-size:13px;line-height:1.7;color:#3b414d}
+
+/* 补充材料目录 */
+.rate{color:#e8930c;font-size:13px;letter-spacing:1px;white-space:nowrap}
+.rate .off{color:#d6dae2}
+.tag{display:inline-block;font-size:11.5px;padding:0 6px;border-radius:4px;line-height:19px;margin:1px 4px 1px 0;background:#eceff4;color:#4a5160;white-space:nowrap}
+.tag.m{background:#f1eaff;color:#5b2fb8}
+.tag.ue{background:#fff0dd;color:#924700}
+.tag.rt{background:#e6efff;color:#2448b8}
+.tag.gi{background:#e3f6eb;color:#12693b}
+.tag.no{background:#fde7e7;color:#b42318}
+.mtable td:first-child{white-space:nowrap}
+.mtable .ttl{font-weight:600}
+.mtable .who{color:var(--muted);font-size:13px}
+.mtable .why{font-size:13.5px}
+.grp-note{font-size:13.5px;color:var(--muted);margin:2px 0 10px}
+.pick{display:grid;grid-template-columns:1fr;gap:12px;margin:16px 0}
+.pick .pk{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:12px 16px}
+.pick .pk .h{font-weight:700;margin-bottom:2px}
+.pick .pk .m{font-size:13px;color:var(--muted);margin-bottom:6px}
+.pick .pk .b{font-size:14px;line-height:1.7}
+
+/* 会议精读 */
+figure img{max-width:100%;height:auto;border-radius:6px;display:block;margin:0 auto}
+.two figure{margin:0}
+.tg{display:inline-block;font-size:11.5px;line-height:18px;padding:0 5px;border-radius:4px;margin-right:4px;font-weight:600;vertical-align:1px;white-space:nowrap}
+.tg.say{background:#e6efff;color:#2448b8}.tg.src{background:#e3f6eb;color:#12693b}.tg.exp{background:#fff0dd;color:#924700}.tg.inf{background:#fde7e7;color:#b42318}
+
+</style>
+<script>
+/* GI 知识库 · 公共脚本：目录生成、阅读模式切换、代码复制、滚动高亮 */
+(function () {
+  // 阅读模式：入门 / 完整（进阶内容 .adv 在入门模式下隐藏）
+  var KEY = 'gi-kb-mode';
+  function setMode(m) {
+    document.body.classList.toggle('simple', m === 'simple');
+    document.querySelectorAll('.mode-toggle button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.mode === m);
+    });
+    try { localStorage.setItem(KEY, m); } catch (e) {}
+  }
+  var saved = 'full';
+  try { saved = localStorage.getItem(KEY) || 'full'; } catch (e) {}
+
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.mode-toggle button').forEach(function (b) {
+      b.addEventListener('click', function () { setMode(b.dataset.mode); });
+    });
+    setMode(saved);
+
+    // 目录
+    var toc = document.querySelector('nav.toc');
+    var heads = document.querySelectorAll('main h2[id], main h3[id]');
+    if (toc && heads.length) {
+      heads.forEach(function (h) {
+        var a = document.createElement('a');
+        a.href = '#' + h.id;
+        a.textContent = h.dataset.toc || h.textContent;
+        a.className = h.tagName.toLowerCase();
+        toc.appendChild(a);
+      });
+      var links = toc.querySelectorAll('a[href^="#"]');
+      var onScroll = function () {
+        var cur = null;
+        heads.forEach(function (h) { if (h.getBoundingClientRect().top < 120) cur = h.id; });
+        links.forEach(function (l) { l.classList.toggle('active', l.getAttribute('href') === '#' + cur); });
+      };
+      window.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+    }
+
+    // 代码复制按钮
+    document.querySelectorAll('pre').forEach(function (pre) {
+      var btn = document.createElement('button');
+      btn.className = 'copy';
+      btn.textContent = '复制';
+      btn.addEventListener('click', function () {
+        var text = (pre.querySelector('code') || pre).innerText;
+        var done = function () { btn.textContent = '已复制'; setTimeout(function () { btn.textContent = '复制'; }, 1200); };
+        if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, done); else done();
+      });
+      pre.appendChild(btn);
+    });
+  });
+})();
+
+/* 小工具：canvas 高清适配，返回 2D 上下文与逻辑尺寸 */
+function giCanvas(cv, h) {
+  var dpr = window.devicePixelRatio || 1;
+  var w = cv.clientWidth || 800;
+  cv.style.height = h + 'px';
+  cv.width = Math.round(w * dpr);
+  cv.height = Math.round(h * dpr);
+  var ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx: ctx, w: w, h: h };
+}
+
+</script>
+</head>
+<body>
+<header class="topbar">
+  <a class="home" href="../index.html">GI 知识库</a><span class="cur">/ 10 混合管线实战</span><span class="spacer"></span>
+  <div class="mode-toggle"><button data-mode="simple">入门模式</button><button data-mode="full">完整模式</button></div>
+</header>
+<div class="layout">
+<nav class="toc"><div class="toc-title">本篇目录</div></nav>
+<main>
+
+<h1>10 混合管线实战</h1>
+<p class="subtitle">把 02–09 篇的组件拼起来：怎么切分问题、怎么设计回退链、公开案例怎么组合、移动端“光追”配方长什么样、毫秒和带宽怎么分</p>
+<div class="meta"><span class="badge lv1">入门</span><span class="badge lv2">含进阶内容</span><span class="badge b-mobile">移动端重点</span><span class="badge">阅读约 50 分钟</span></div>
+<div class="simple-hint">当前是入门模式，伪代码和估算细节已折叠。点右上角“完整模式”可展开。</div>
+
+<div class="box tldr"><div class="t">一句话结论</div>
+<p>没有一项技术能单独解决 GI。实际管线按<b>频率</b>（低频漫反射 / 高频反射）、<b>距离</b>（接触 / 近场 / 中场 / 远场）和<b>动态性</b>（静态 / 慢变 / 每帧变）把问题切开，每一块用<b>最便宜的够用技术</b>，再用<b>回退链</b>把各块接起来、用<b>降噪和混合</b>把接缝藏起来。移动端的配方选择，本质上是在“烘焙能覆盖多少”和“每帧能付多少带宽”之间找平衡。</p></div>
+
+<div class="box beginner"><div class="t">小白先读这个（5 分钟，不用懂任何术语）</div>
+
+<div class="bsec">① 这一篇要解决什么问题</div>
+<p>前九篇每篇讲一种技术，但每一种都只擅长 GI 的<b>一小块</b>：GTAO 只管几十厘米内的接触暗角，SSR 只能反射屏幕上看得见的东西，探针只存模糊的漫反射，烘焙只对不会动的物体有效……<b>没有任何一种能单独把活干完</b>。</p>
+<p>真实的游戏是怎么做的？<b>把 GI 这个大问题切成小块，每一块用最便宜的够用技术，再把它们拼起来</b>。这一篇就是“拼接手册”：怎么切（三把刀）、怎么接（回退链）、别人怎么拼的（公开案例）、手机上有哪几种常见配方（A–D）、每一块能花多少毫秒和带宽、以及怎么评估拼得好不好。</p>
+
+<div class="bsec">② 核心想法，三步</div>
+<ol class="steps">
+<li><span class="k">1</span><b>先切：用三把刀把 GI 切成小块。</b>第一刀按<b>频率</b>——漫反射（模糊、整个半球的平均）和反射（清楚、像镜子）分开走两条路；第二刀按<b>距离</b>——接触（几厘米）、近场、中场、远场，每段用不同的场景表示；第三刀按<b>动态性</b>——静态的、慢变的、每帧变的，分别用烘焙、探针、屏幕空间。切完得到一张“分工表”（1.4 节的八个格子）。</li>
+<li><span class="k">2</span><b>再接：用“回退链”把小块接起来。</b>同一条光线先试最便宜的（屏幕上找），找不到再换贵一点的（距离场/光追），最后用最粗的（探针/天光）兜底。三条规则：<b>每一级都要能“认输”</b>（不知道就说不知道，别硬编）、<b>下一级从上一级停下的地方接着追</b>（别重来）、<b>最后一级必须覆盖一切</b>（天光永远有值，否则室内外交界会有黑斑）。</li>
+<li><span class="k">3</span><b>最后藏接缝、算账。</b>不同技术算出来的亮度对不上，就用“置信度”慢慢过渡、按规则叠加（AO 只乘在没有遮蔽信息的那部分上，别算两遍）。然后从目标帧率倒推：60fps 一帧 16.7ms，扣掉余量、降频、其他渲染，GI 能分到几毫秒？每个组件花多少？<b>按稳态算，不按刚开机的峰值算</b>。</li>
+</ol>
+
+<div class="bsec">③ 本篇会碰到的新词（现在只需眼熟，不用记住）</div>
+<div class="tw"><table class="gloss">
+<tr><th>词</th><th>一句话解释</th><th>详见</th></tr>
+<tr><td>频率（低频 / 高频）</td><td>画面变化快不快：漫反射是低频（糊），镜面反射是高频（清楚）</td><td>第 1.1 节</td></tr>
+<tr><td>接触 / 近场 / 中场 / 远场</td><td>按“光从多远来”分的四段距离，各用不同技术</td><td>第 1.2 节</td></tr>
+<tr><td>回退链</td><td>“先试便宜的，不行再换贵的，最后用最粗的兜底”的接力顺序</td><td>第 2.1 节</td></tr>
+<tr><td>接缝</td><td>两种技术交界处亮度对不上，出现一条可见的边</td><td>第 2.2 节</td></tr>
+<tr><td>配方 A–D</td><td>手机上四种常见的组合方式：A 烘焙为主、B 动态探针、C 少量硬件光追、D 高端机走桌面渲染器</td><td>第 4 节</td></tr>
+<tr><td>稳态性能</td><td>手机发热降频后能持续输出的性能，比峰值低；预算要按它算</td><td>第 5.4 节</td></tr>
+<tr><td>设备分档</td><td>按机型性能分成低/中/高/旗舰几档，各档用不同配方</td><td>第 6 节</td></tr>
+</table></div>
+
+<div class="bsec">④ 怎么读这一篇</div>
+<p class="howto"><span class="must">必读：</span>第 1 节全部（三把刀 + 1.4 分工图，全篇的骨架）、第 2.1 节（回退链三原则）、第 4 节的配方表和 4.5 对比表、第 5.1 节（从帧率倒推）、第 5.5 节（预算计算器，一定要填一下）、第 7 节（怎么评估）。<br>
+<span class="skip">可以跳过：</span>2.2–2.3 的叠加规则细节、第 3 节的案例数值、4.1–4.4 的细节、5.2–5.4、6.2 的 UE 工具、<span class="skip">第 8 节的小结可以先看一眼再回头读正文。</span><br>
+<span class="skip">卡住了：</span>“Lumen 的回退链长什么样”→ 回 <a href="../07-lumen/index.html">07 篇</a>第 4 节；“为什么 SSR 要认输”→ 回 <a href="../04-screen-space/index.html">04 篇</a>第 6 节；“探针为什么能分帧”→ 去 <a href="../05-dynamic-probes/index.html">05 篇</a>第 2 节；想知道“配方”对应的 UE 设置 → 第 6.2 节。</p>
+
+<div class="remember"><b>读完只要记住一句话：</b>没有单项技术能解决 GI；<b>按频率、距离、动态性切成小块，每块用最便宜的够用技术，用回退链接力（每级能认输、接力不重来、最后一级兜底），再把接缝藏起来、按稳态算预算</b>。手机上的选择本质上是在“烘焙能覆盖多少”和“每帧付得起多少带宽”之间找平衡。</div>
+</div>
+<h2 id="pos">本篇定位</h2>
+<div class="tw"><table class="pos-table">
+<tr><th>解决什么问题</th><td>知道各个组件之后，怎么选、怎么组合、怎么分配毫秒和带宽预算，怎么判断一套方案好不好</td></tr>
+<tr><th>前置篇</th><td>02–09 全部（至少读过入门模式）；尤其是 07 篇 Lumen 的回退链、09 篇的带宽估算</td></tr>
+<tr><th>四问模型</th><td>本篇不引入新组件，而是用四问模型拆解每个案例、每种配方：每个组件各自回答了哪一问、哪几问是由别的组件兜底的</td></tr>
+<tr><th>本篇重点</th><td>第 2 节回退链与接缝、第 4 节移动端配方 A–D、第 5 节预算拆分（含预算计算器演示）。读完应能拿到任何一套 GI 方案，说出它的每一块对应什么技术、还有没有更便宜的替代</td></tr>
+</table></div>
+
+<h2 id="s1" data-toc="1. 拆解 GI 问题的三把刀">1. 拆解 GI 问题的三把刀 <span class="badge lv1">入门</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span><b>全篇的骨架。</b>三把刀把 GI 切开：按频率（1.1）、按距离（1.2）、按动态性（1.3），切完得到 1.4 的“八个格子”分工图。后面所有章节都在往这八个格子里填技术。</p>
+<p>前面九篇，每篇讲的技术都只擅长 GI 的<b>一小块</b>：GTAO 只管几十厘米内的接触遮蔽，SSR 只能反射屏幕上看得见的东西，探针只存低频的漫反射，烘焙只对静态物体有效。把它们拼成一套完整的管线，第一步是想清楚“GI 这个大问题可以怎么切”。常用的切法有三把刀。</p>
+
+<div class="box analogy"><div class="t">类比：城市的物流网</div>
+<p>没有哪种交通工具能包揽所有运输：小区里送快递用电动车（接触 AO），市区里用货车（屏幕空间），城际用火车（SDF / 探针），跨国用远洋货轮（烘焙和天光）。每一段都选“这段距离上最划算的工具”，难点在<b>中转站</b>——货物在两种工具之间交接时不能丢、不能重复。GI 管线的回退链和混合，就是这些中转站。</p></div>
+
+<h3 id="s1-1">1.1 第一刀：按频率</h3>
+<ul>
+<li><b>漫反射（低频）</b>：来自整个半球的平均，对几何误差不敏感。可以用很粗的场景表示（探针、体素、SDF）、很低的分辨率、很少的光线，再靠时域累积和插值补回来。</li>
+<li><b>高光反射（高频）</b>：越光滑越像镜子，需要<b>精确的命中点</b>和<b>命中点的精确亮度</b>。粗糙的高光可以借用漫反射的结构（预滤波探针、反射捕获），光滑的高光才需要真正的光线。</li>
+</ul>
+<p>所以几乎所有管线都把漫反射和反射分成<b>两条独立的路径</b>：07 篇里 Lumen 的漫反射走 Screen Probe Gather，反射在粗糙度低于阈值时才追踪专门的反射光线；09 篇里漫反射和反射的降噪器参数也完全不同。</p>
+
+<h3 id="s1-2">1.2 第二刀：按距离</h3>
+<p>“光从多远的地方来”决定了用哪种场景表示最划算：</p>
+<div class="tw"><table>
+<tr><th style="width:14%">距离段</th><th style="width:20%">大致范围</th><th>特点</th><th>典型技术</th></tr>
+<tr><td><b>接触</b></td><td>几厘米～几十厘米</td><td>细节最多、对精度最敏感，但只影响“暗角”和“贴地感”</td><td>GTAO（03）、接触阴影、高光遮蔽</td></tr>
+<tr><td><b>近场</b></td><td>屏幕上看得见的范围</td><td>信息就在屏幕上，最便宜，但看不到屏幕外和物体背面</td><td>SSR、SSGI、屏幕追踪（04）</td></tr>
+<tr><td><b>中场</b></td><td>几米～几十米</td><td>需要屏幕外的信息，又不能太粗</td><td>SDF / 体素（06）、动态探针（05）、硬件光追（08）</td></tr>
+<tr><td><b>远场</b></td><td>几十米以外、天空</td><td>只剩低频，变化慢</td><td>烘焙（02）、天光、远处的粗探针或 Global SDF 的粗级别</td></tr>
+</table></div>
+<p>距离越远，允许的误差越大、越可以复用。这也是 Global SDF 用 clipmap、探针用分级网格的原因（06 篇第 3.2 节、05 篇第 4 节）。</p>
+
+<h3 id="s1-3">1.3 第三刀：按动态性</h3>
+<div class="tw"><table>
+<tr><th style="width:18%">变化频率</th><th>例子</th><th>适合的手段</th></tr>
+<tr><td><b>不变</b></td><td>静态建筑、固定光源</td><td>离线烘焙：Lightmap、Volumetric Lightmap、反射捕获（02）</td></tr>
+<tr><td><b>慢变</b></td><td>昼夜循环、开关灯、门开合</td><td>动态缓存，<b>分帧更新</b>：探针（05）、Surface Cache（07）、Global SDF 的增量更新（06）</td></tr>
+<tr><td><b>每帧变</b></td><td>角色、车辆、手电筒、爆炸</td><td>每帧追踪 + 时域累积（04、08、09），或者干脆只给它们做接触级的 AO 和阴影</td></tr>
+</table></div>
+<p>动态性决定的是<b>能复用多少帧</b>。烘焙复用“无限帧”，探针复用几十帧，屏幕追踪只能复用几帧（靠时域累积）。实际项目里最常见的取舍是：<b>让静态场景和主要光源走烘焙或缓存，只为真正动态的部分付每帧追踪的钱</b>。</p>
+
+<h3 id="s1-4">1.4 一张图看分工</h3>
+<figure>
+<svg viewBox="0 0 760 250" width="760" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="12">
+  <rect width="760" height="250" fill="#fafbfc"/>
+  <text x="56" y="30" text-anchor="middle" fill="#646a73">频率 ＼ 距离</text>
+  <rect x="112" y="12" width="158" height="28" rx="6" fill="#eceff4"/><text x="191" y="31" text-anchor="middle" font-weight="700">接触</text>
+  <rect x="274" y="12" width="158" height="28" rx="6" fill="#eceff4"/><text x="353" y="31" text-anchor="middle" font-weight="700">近场（屏幕内）</text>
+  <rect x="436" y="12" width="158" height="28" rx="6" fill="#eceff4"/><text x="515" y="31" text-anchor="middle" font-weight="700">中场</text>
+  <rect x="598" y="12" width="158" height="28" rx="6" fill="#eceff4"/><text x="677" y="31" text-anchor="middle" font-weight="700">远场</text>
+  <text x="56" y="88" text-anchor="middle" font-weight="700" fill="#2448b8">漫反射</text><text x="56" y="106" text-anchor="middle" fill="#646a73" font-size="11">低频</text>
+  <text x="56" y="184" text-anchor="middle" font-weight="700" fill="#b42318">高光反射</text><text x="56" y="202" text-anchor="middle" fill="#646a73" font-size="11">高频</text>
+  <rect x="112" y="46" width="158" height="92" rx="6" fill="#e5f6ec" stroke="#23985d"/>
+  <text x="191" y="80" text-anchor="middle">GTAO / SSAO</text><text x="191" y="100" text-anchor="middle">接触阴影</text><text x="191" y="120" text-anchor="middle" fill="#646a73" font-size="11">03 篇</text>
+  <rect x="274" y="46" width="158" height="92" rx="6" fill="#e5f6ec" stroke="#23985d"/>
+  <text x="353" y="80" text-anchor="middle">SSGI</text><text x="353" y="100" text-anchor="middle">屏幕追踪</text><text x="353" y="120" text-anchor="middle" fill="#646a73" font-size="11">04 篇</text>
+  <rect x="436" y="46" width="158" height="92" rx="6" fill="#fff2d9" stroke="#e8930c"/>
+  <text x="515" y="72" text-anchor="middle">动态探针（DDGI）</text><text x="515" y="92" text-anchor="middle">SDF / 体素追踪</text><text x="515" y="112" text-anchor="middle">硬件光追</text><text x="515" y="130" text-anchor="middle" fill="#646a73" font-size="11">05 / 06 / 08 篇</text>
+  <rect x="598" y="46" width="158" height="92" rx="6" fill="#eceff4" stroke="#8c94a3"/>
+  <text x="677" y="80" text-anchor="middle">Lightmap / VLM</text><text x="677" y="100" text-anchor="middle">天光 + 粗探针</text><text x="677" y="120" text-anchor="middle" fill="#646a73" font-size="11">02 篇</text>
+  <rect x="112" y="144" width="158" height="92" rx="6" fill="#e5f6ec" stroke="#23985d"/>
+  <text x="191" y="178" text-anchor="middle">高光遮蔽</text><text x="191" y="198" text-anchor="middle">（由 AO / Bent Normal 推）</text><text x="191" y="218" text-anchor="middle" fill="#646a73" font-size="11">03 篇第 7 节</text>
+  <rect x="274" y="144" width="158" height="92" rx="6" fill="#e5f6ec" stroke="#23985d"/>
+  <text x="353" y="178" text-anchor="middle">SSR</text><text x="353" y="198" text-anchor="middle">平面反射（特例）</text><text x="353" y="218" text-anchor="middle" fill="#646a73" font-size="11">04 篇</text>
+  <rect x="436" y="144" width="158" height="92" rx="6" fill="#fff2d9" stroke="#e8930c"/>
+  <text x="515" y="178" text-anchor="middle">光追反射</text><text x="515" y="198" text-anchor="middle">SDF 反射（粗糙表面）</text><text x="515" y="218" text-anchor="middle" fill="#646a73" font-size="11">06 / 07 / 08 篇</text>
+  <rect x="598" y="144" width="158" height="92" rx="6" fill="#eceff4" stroke="#8c94a3"/>
+  <text x="677" y="178" text-anchor="middle">反射捕获</text><text x="677" y="198" text-anchor="middle">天空盒 / 天光</text><text x="677" y="218" text-anchor="middle" fill="#646a73" font-size="11">02 篇</text>
+</svg>
+<figcaption>“距离 × 频率”的技术分工。绿色：每帧便宜、几乎人人都用；橙色：最贵、最能拉开画质差距的一格；灰色：烘焙或预滤波，几乎零运行时开销。移动端配方的差别主要在橙色这一列怎么填（第 4 节）。</figcaption>
+</figure>
+<p>这张图有两个用法：<b>设计方案时</b>，八个格子每格都要有人负责，空着的格子就是会出瑕疵的地方（比如中场漫反射没人管，室内就会“发灰”或者整体偏亮）；<b>分析别人的方案时</b>，把它的每个组件填进格子里，立刻能看出它在哪一格花了钱、哪一格在凑合。</p>
+
+<h2 id="s2" data-toc="2. 回退链设计">2. 回退链设计：组件之间怎么接力 <span class="badge lv2">进阶</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>小块之间怎么接力：两条典型的回退链（2.1，<b>重点看三条原则</b>）、不同技术结果对不上怎么办（2.2 接缝）、怎么叠加才不会算两遍（2.3）。<span class="skip">2.2–2.3 可跳过。</span></p>
+<p>把问题切开之后，同一条光线（或同一个像素）往往要经过好几个组件：先试最便宜的，不行再换贵的，最后用最粗的兜底。这条“依次尝试”的链叫<b>回退链</b>（fallback chain）。07 篇的 Lumen 就是一个完整的例子。</p>
+
+<h3 id="s2-1">2.1 两条典型的回退链</h3>
+<figure>
+<svg viewBox="0 0 760 200" width="760" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="12.5">
+  <defs><marker id="ar10" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8a93a6"/></marker></defs>
+  <rect width="760" height="200" fill="#fafbfc"/>
+  <text x="14" y="28" font-weight="700" fill="#2448b8">漫反射</text>
+  <rect x="14" y="40" width="150" height="50" rx="7" fill="#e5f6ec" stroke="#23985d"/><text x="89" y="61" text-anchor="middle">屏幕追踪</text><text x="89" y="79" text-anchor="middle" font-size="11" fill="#646a73">Hi-Z，上一帧颜色</text>
+  <rect x="204" y="40" width="160" height="50" rx="7" fill="#fff2d9" stroke="#e8930c"/><text x="284" y="61" text-anchor="middle">世界空间追踪</text><text x="284" y="79" text-anchor="middle" font-size="11" fill="#646a73">SDF / BVH → 缓存</text>
+  <rect x="404" y="40" width="160" height="50" rx="7" fill="#eceff4" stroke="#8c94a3"/><text x="484" y="61" text-anchor="middle">探针 / 烘焙</text><text x="484" y="79" text-anchor="middle" font-size="11" fill="#646a73">Radiance Cache、VLM</text>
+  <rect x="604" y="40" width="140" height="50" rx="7" fill="#eceff4" stroke="#8c94a3"/><text x="674" y="61" text-anchor="middle">天光</text><text x="674" y="79" text-anchor="middle" font-size="11" fill="#646a73">最后一道兜底</text>
+  <path d="M164 65 L200 65" stroke="#8a93a6" marker-end="url(#ar10)"/><path d="M364 65 L400 65" stroke="#8a93a6" marker-end="url(#ar10)"/><path d="M564 65 L600 65" stroke="#8a93a6" marker-end="url(#ar10)"/>
+  <text x="14" y="128" font-weight="700" fill="#b42318">反射</text>
+  <rect x="14" y="140" width="150" height="50" rx="7" fill="#e5f6ec" stroke="#23985d"/><text x="89" y="161" text-anchor="middle">SSR</text><text x="89" y="179" text-anchor="middle" font-size="11" fill="#646a73">屏幕内命中</text>
+  <rect x="204" y="140" width="160" height="50" rx="7" fill="#fff2d9" stroke="#e8930c"/><text x="284" y="161" text-anchor="middle">光追 / SDF 反射</text><text x="284" y="179" text-anchor="middle" font-size="11" fill="#646a73">只给光滑表面</text>
+  <rect x="404" y="140" width="160" height="50" rx="7" fill="#eceff4" stroke="#8c94a3"/><text x="484" y="161" text-anchor="middle">反射捕获</text><text x="484" y="179" text-anchor="middle" font-size="11" fill="#646a73">盒 / 球形投影</text>
+  <rect x="604" y="140" width="140" height="50" rx="7" fill="#eceff4" stroke="#8c94a3"/><text x="674" y="161" text-anchor="middle">天空 / 天光</text><text x="674" y="179" text-anchor="middle" font-size="11" fill="#646a73">最后一道兜底</text>
+  <path d="M164 165 L200 165" stroke="#8a93a6" marker-end="url(#ar10)"/><path d="M364 165 L400 165" stroke="#8a93a6" marker-end="url(#ar10)"/><path d="M564 165 L600 165" stroke="#8a93a6" marker-end="url(#ar10)"/>
+  <text x="384" y="118" text-anchor="middle" fill="#646a73" font-size="11.5">从左到右：越来越便宜、越来越粗、覆盖越来越全</text>
+</svg>
+<figcaption>两条典型回退链。左边的级别精确但覆盖不全（会“认输”），右边的级别覆盖完整但粗糙。每一级失败时把光线交给下一级。</figcaption>
+</figure>
+<p>设计回退链的三条原则：</p>
+<ol>
+<li><b>每一级都要能“认输”</b>：屏幕追踪走出屏幕、走到深度缓冲背后（不知道有多厚）时，要明确报告“我不知道”，而不是硬给一个结果。认输的判断写错，是漏光和错误反射最常见的来源（04 篇第 6 节）。</li>
+<li><b>接力而不是重来</b>：下一级从上一级停下的位置继续追踪，而不是从起点重新开始。这样屏幕追踪已经走过的那一段不会被世界空间追踪再算一遍。</li>
+<li><b>最后一级必须覆盖一切</b>：天光或天空盒永远有值。回退链的尾巴如果是“未命中返回黑色”，室内外交界处就会出现黑斑。</li>
+</ol>
+
+<div class="adv"><span class="adv-label">进阶</span>
+<pre><code class="hlsl">// 漫反射回退链：一条光线的完整接力（伪代码）
+float3 TraceDiffuseRay(float3 origin, float3 dir)
+{
+    // 第 1 级：屏幕追踪（04 篇）。只走一小段，失败时报告原因和停下的位置
+    ScreenHit sh = TraceScreenHZB(origin, dir, MaxScreenTraceDist);
+    if (sh.bHit)
+        return SamplePrevSceneColor(sh.UV);          // 命中：用上一帧的屏幕颜色
+
+    // 第 2 级：世界空间追踪（06 / 08 篇），从屏幕追踪停下的地方接力
+    float tStart = sh.bLeftScreen ? sh.T : sh.T - Overlap;   // 深度不确定时往回退一点
+    WorldHit wh = TraceWorld(origin, dir, tStart, MaxWorldTraceDist); // SDF 或 BVH
+    if (wh.bHit)
+        return LookupRadianceCache(wh.Position, wh.Normal); // Surface Cache / 探针 / 体素
+
+    // 第 3 级：远场兜底。用“已经走了多远”选择合适的粗表示
+    float3 farLight = SampleFarFieldProbes(origin + dir * wh.T, dir);
+    return lerp(farLight, SampleSkyLight(dir), SkyVisibility(dir));
+}</code></pre>
+<p>真实实现里第 1、2 级往往不是在同一个 shader 里串行调用，而是拆成几个 Pass：先对所有光线做屏幕追踪，把失败的光线压缩成一个列表，再对这个列表做世界空间追踪。这样做是为了让同一个 wave 里的线程走同一种追踪，减少分支发散（08 篇第 4 节）。</p>
+</div>
+
+<h3 id="s2-2">2.2 接缝：不同技术的结果对不上</h3>
+<p>回退链最大的麻烦不是“怎么追”，而是<b>接缝</b>：两种技术给出的亮度不一样，交界处就会出现一条看得见的线或者一块突然变色的区域。常见的接缝有四种：</p>
+<div class="tw"><table>
+<tr><th style="width:20%">接缝类型</th><th>画面表现</th><th>原因</th><th>常见的处理</th></tr>
+<tr><td><b>能量不一致</b></td><td>反射在 SSR 和反射捕获之间切换时，亮度突然跳一下</td><td>反射捕获是离线拍的，拍的时候灯光、曝光和现在不一样</td><td>用当前的漫反射亮度对捕获做归一化（04 篇第 4 节提到 UE 用 Lightmap 间接光对反射捕获做亮度归一化）</td></tr>
+<tr><td><b>硬切换</b></td><td>屏幕边缘附近出现一圈亮度不同的“框”</td><td>SSR 在屏幕边缘失败，失败处直接换成另一种结果</td><td>按置信度混合：离屏幕边缘越近，SSR 的权重越低，<code>lerp(fallback, ssr, conf)</code></td></tr>
+<tr><td><b>距离分段断层</b></td><td>某个距离上出现一圈“亮环”或“暗环”</td><td>近场追踪的最大距离和远场的起始距离之间有空隙或重叠计算</td><td>两段之间留一小段重叠，在重叠区里线性过渡</td></tr>
+<tr><td><b>重复计算</b></td><td>角落或物体底部比参考图暗很多</td><td>同一份遮蔽被两个组件各算了一次（比如 AO 和 GI）</td><td>见下一小节的叠加规则</td></tr>
+</table></div>
+<figure>
+<svg viewBox="0 0 760 270" width="760" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="12">
+  <rect width="760" height="270" fill="#fafbfc"/>
+  <defs>
+    <marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#4a5160"/></marker>
+    <marker id="arw" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#b42318"/></marker>
+  </defs>
+  <text x="380" y="20" text-anchor="middle" font-weight="700" fill="#1f2329">两种最常见的接缝长什么样（俯视示意图）</text>
+  <g transform="translate(20,36)">
+    <text x="170" y="14" text-anchor="middle" font-weight="700">硬切换：屏幕边缘出现一圈亮度不同的“框”</text>
+    <rect x="20" y="30" width="300" height="170" fill="#eef1f5" stroke="#d5dae3"/>
+    <path d="M170 190 L170 178" stroke="#4a5160" stroke-width="2" marker-end="url(#ar)"/>
+    <text x="170" y="206" text-anchor="middle" fill="#646a73" font-size="11">相机</text>
+    <path d="M170 180 L60 36 L280 36 Z" fill="#dbe7ff" fill-opacity=".45" stroke="#2448b8" stroke-dasharray="4 3"/>
+    <text x="170" y="52" text-anchor="middle" fill="#2448b8" font-size="11">屏幕范围内（SSR 可用）</text>
+    <path d="M170 180 L60 36 L92 36 Z" fill="#c9d6f2" fill-opacity=".85"/>
+    <path d="M170 180 L280 36 L248 36 Z" fill="#c9d6f2" fill-opacity=".85"/>
+    <text x="112" y="76" fill="#1f2329" font-size="10.5">SSR 失效</text>
+    <text x="196" y="76" fill="#1f2329" font-size="10.5">SSR 失效</text>
+    <rect x="150" y="96" width="40" height="40" fill="#b9c0cc" stroke="#4a5160"/>
+    <text x="170" y="120" text-anchor="middle" font-size="11">镜子</text>
+    <text x="40" y="170" fill="#b42318" font-size="10.5">换成反射捕获</text>
+    <text x="236" y="170" fill="#b42318" font-size="10.5">换成反射捕获</text>
+    <path d="M118 150 L98 128" stroke="#b42318" stroke-width="1.6" marker-end="url(#arw)"/>
+    <path d="M222 150 L242 128" stroke="#b42318" stroke-width="1.6" marker-end="url(#arw)"/>
+    <text x="170" y="228" text-anchor="middle" fill="#646a73" font-size="11">处 理：离屏幕边缘越近，SSR 权重越低，lerp(fallback, ssr, conf)</text>
+  </g>
+  <g transform="translate(400,36)">
+    <text x="170" y="14" text-anchor="middle" font-weight="700">距离分段断层：某个距离上出现一圈“亮环”或“暗环”</text>
+    <rect x="20" y="30" width="300" height="170" fill="#eef1f5" stroke="#d5dae3"/>
+    <rect x="20" y="30" width="100" height="170" fill="#cfe3d6"/>
+    <rect x="120" y="30" width="20" height="170" fill="#e7d9c0"/>
+    <rect x="140" y="30" width="180" height="170" fill="#d6d9e8"/>
+    <text x="70" y="50" text-anchor="middle" font-size="11" fill="#16774a">近场追踪（SSR / 光追）</text>
+    <text x="230" y="50" text-anchor="middle" font-size="11" fill="#4a5160">远场（反射捕获 / 探针）</text>
+    <text x="130" y="82" text-anchor="middle" font-size="10.5" fill="#8a5a00">过渡带</text>
+    <path d="M120 30 V200" stroke="#b42318" stroke-width="2.5"/>
+    <path d="M120 30 V200" stroke="#b42318" stroke-width="8" stroke-opacity=".25"/>
+    <text x="128" y="186" fill="#b42318" font-size="10.5">接缝</text>
+    <path d="M100 110 L114 110" stroke="#b42318" stroke-width="1.6" marker-end="url(#arw)"/>
+    <text x="52" y="114" fill="#b42318" font-size="10.5">亮度 A</text>
+    <path d="M190 110 L126 110" stroke="#b42318" stroke-width="1.6" marker-end="url(#arw)"/>
+    <text x="194" y="114" fill="#b42318" font-size="10.5">亮度 B ≠ A</text>
+    <text x="170" y="228" text-anchor="middle" fill="#646a73" font-size="11">处理：两段之间留一小段重叠，在重叠区里线性过渡</text>
+  </g>
+</svg>
+<figcaption><b>左</b>：SSR 只能找到屏幕上画出来的东西，镜子反射的物体一旦靠近画面边缘，追踪就“认输”，那一块直接换成反射捕获——两种结果亮度不同，屏幕边缘就像套了一圈亮度不一致的“框”。<b>右</b>：近场追踪和远场回退各有各的最大 / 起始距离，两段的亮度不一样，交界处就是一条亮环或暗环；正确做法是让两段重叠一小段并在重叠区里线性过渡，而不是硬切。</figcaption>
+</figure>
+
+<p>接缝在静态截图里往往不明显，<b>在镜头移动时才暴露</b>：物体从屏幕中央移到边缘，反射从 SSR 平滑地变成了反射捕获——如果两者亮度差 20%，玩家看到的就是“反射在闪”。所以评估回退链一定要看运动中的画面（第 7 节）。</p>
+
+<h3 id="s2-3">2.3 叠加规则：避免双重遮蔽和双重计数</h3>
+<p>组件多了以后，最容易犯的错误是<b>同一份物理效果被算了两次</b>。03 篇第 1.1 节讲过 AO 应该乘在哪，这里把它扩展到整个管线：</p>
+<div class="tw"><table>
+<tr><th style="width:30%">组合</th><th style="width:14%">关系</th><th>说明</th></tr>
+<tr><td>GTAO × 探针 / Lightmap 的间接光</td><td class="c y">乘</td><td>探针和 Lightmap 分辨率低，表达不了接触遮蔽，AO 正好补上这一块</td></tr>
+<tr><td>GTAO × 已烘焙 AO 的 Lightmap</td><td class="c m">小心</td><td>Lightmap 里已经包含了 AO，再乘会过暗；用 AO Static Fraction 控制比例（03 篇）</td></tr>
+<tr><td>GTAO × 光追 / Lumen GI</td><td class="c n">不叠加</td><td>追踪本身已经算了遮蔽，Lumen 开启时屏幕 AO 默认不生效（03 篇第 1.1 节）</td></tr>
+<tr><td>SSGI 与探针 GI</td><td class="c m">替换</td><td>SSGI 命中时<b>替换</b>探针的值（或按置信度混合），而不是加在探针上——否则屏幕内的反弹光被算了两次</td></tr>
+<tr><td>光追阴影与阴影贴图</td><td class="c m">替换</td><td>近处用光追阴影、远处用阴影贴图（或反过来），在交界处混合；两者相乘会让交界处双重变暗</td></tr>
+<tr><td>反射与漫反射的环境光</td><td class="c y">分开</td><td>两者分别乘各自的遮蔽（AO / 高光遮蔽），再按 BRDF 的漫反射和高光项相加，不要把反射结果再乘一次 AO</td></tr>
+</table></div>
+<div class="box key"><div class="t">一个简单的自检办法</div>
+<p>把每个组件单独关掉，看画面变化是否“只少了它负责的那一格”（第 1.4 节的图）。如果关掉 GTAO 后大面积变亮而不只是角落变亮，说明 AO 被乘到了不该乘的分量上；如果关掉 SSGI 后画面整体变暗而不是只少了近处的反弹光，说明 SSGI 在和探针叠加而不是替换。</p></div>
+
+<h2 id="s3" data-toc="3. 公开案例拆解">3. 公开案例拆解 <span class="badge lv2">进阶</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>用同一套方法拆解公开过技术细节的方案：怎么拆（3.1）、桌面/主机的代表（3.2）、移动端的公开案例（3.3）。<b>只写公开资料里明确说过的内容。</b><span class="skip">数值可跳过，看 3.1 的拆解方法就够了。</span></p>
+<p>下面用同一套方法拆解几个公开过技术细节的方案。<b>只写公开资料里明确说过的内容</b>，没有公开的数值留空，不做推测。资料大多来自会议演讲（详见 <a href="../补充材料/index.html">补充材料目录</a>），其中部分只拿到了摘要，具体数值以完整 slides 为准 <span class="conf">（需核对来源）</span>。</p>
+
+<h3 id="s3-1">3.1 拆解方法</h3>
+<p>拿到一个方案，依次回答这几个问题：</p>
+<ol>
+<li><b>填格子</b>：第 1.4 节的八个格子各由哪个组件负责？哪一格是空的或者在凑合？</li>
+<li><b>四问模型</b>：主力组件在哪采样（像素 / 探针 / surfel）？和什么求交（深度 / SDF / BVH）？命中点亮度从哪来（重新着色 / 缓存）？怎么降噪和复用（时域 / 空域 / 世界空间缓存）？</li>
+<li><b>回退链</b>：每条链有几级、最后一级是什么？</li>
+<li><b>预算</b>：平台、分辨率、帧率、GI 部分的毫秒数。</li>
+</ol>
+
+<h3 id="s3-2">3.2 桌面 / 主机端的代表方案</h3>
+<div class="tw"><table>
+<tr><th style="width:15%">方案</th><th>在哪采样</th><th>和什么求交</th><th>命中点亮度</th><th>降噪 / 复用</th><th>公开的预算</th></tr>
+<tr><td><b>UE5 Lumen</b>（07 篇）[1][3]</td><td>屏幕探针（降采样的像素）+ 世界空间 Radiance Cache</td><td>屏幕 Hi-Z → Mesh / Global SDF，或硬件光追</td><td>Surface Cache（软件追踪）或命中点着色（Hit Lighting）</td><td>屏幕探针的时域 + 空域滤波；Radiance Cache 跨帧复用</td><td>主机 1080p 内部分辨率下 GI + 反射约 4 ms（60fps）/ 8 ms（30fps）[3]</td></tr>
+<tr><td><b>Frostbite GIBS</b> [4]</td><td><b>surfel</b>：铺在可见表面上的小圆片，按屏幕覆盖率自动生成和回收</td><td>硬件光追</td><td>surfel 上累积的辐照度（命中点再查 surfel）</td><td>surfel 在世界空间里跨帧累积；像素从附近的 surfel 插值</td><td>续篇称已在主机 60fps 作品中落地 <span class="conf">（SIGGRAPH 2024 摘要：College Football 25 主机 60fps 落地；摘要未给毫秒数）</span></td></tr>
+<tr><td><b>DDGI / RTXGI</b>（05 篇）[5]</td><td>规则网格的世界空间探针</td><td>硬件光追（也可换成 SDF 等）</td><td>命中点做直接光 + 读上一帧探针（无限次反弹）</td><td>探针上的滞后混合（hysteresis）；切比雪夫可见性防漏光</td><td>光线数 = 探针数 × 每探针光线数，与屏幕分辨率无关；可以分帧只更新一部分探针</td></tr>
+<tr><td><b>Snowdrop</b>（Massive）[6]</td><td>探针系统（网格 / 八叉树两种放置）+ 从 G-Buffer 出发的光线</td><td>先屏幕空间追踪，减少需要硬件追踪的光线数，再用硬件光追</td><td>探针作为 GI / 反射的缓存</td><td>提供多套降噪器按效果选择</td><td><span class="conf">（需核对 slides）</span></td></tr>
+</table></div>
+<p>这几套方案风格不同，但有三个共同点：</p>
+<ul>
+<li><b>都把“求交”和“命中点亮度”分开</b>。追踪只负责找到命中点，亮度从一个世界空间的缓存里读（Surface Cache、surfel、探针）。这样一条光线的成本只有“求交 + 一次查表”，不需要在命中点重新算一遍完整的光照。</li>
+<li><b>都有一个世界空间的复用结构</b>。光线数远远不够每像素收敛，靠的是缓存跨帧、跨像素复用（09 篇第 8.1 节说的“把降噪交给世界空间缓存”）。</li>
+<li><b>都先用屏幕空间“抢答”</b>。屏幕内能命中的光线最便宜，只把剩下的交给更贵的追踪。</li>
+</ul>
+
+<h3 id="s3-3">3.3 移动端的公开案例</h3>
+<p>近几年的 GDC 上已经有不少移动端 GI / 光追的分享。下表只列<b>公开摘要里明确提到</b>的技术组合 [7]：</p>
+<div class="tw"><table>
+<tr><th style="width:24%">分享</th><th>引擎 / 平台</th><th>公开的技术组合</th><th>对应本篇的配方</th></tr>
+<tr><td>GDC 2024《Next Level of Mobile Graphics: Ray Tracing in 'Arena Breakout'》</td><td>UE 4.26，Vulkan</td><td>Ray Query 做反射、AO 和软阴影；开放世界地图 60 FPS</td><td>配方 C（第 4.3 节）；<a href="../补充材料/GDC24-ArenaBreakout-RayQuery.html">精读</a></td></tr>
+<tr><td>GDC 2025《The Inline RayTracing Practice for Shadow and AO on Mobile》</td><td>UE 4.27</td><td>硬件光追阴影 + AO；从 API 调用、加速结构构建、shader 三个层面优化；发热是主要约束</td><td>配方 C；<a href="../补充材料/GDC25-Inline-RT-Shadow-AO.html">精读</a></td></tr>
+<tr><td>GDC 2024《Steel Arms: Bringing Lumen to Immortalis》</td><td>UE5，Arm Immortalis</td><td>Lumen 在移动 GPU 上的集成，逐阶段的光照管线与光追内容优化</td><td>配方 D（第 4.4 节）</td></tr>
+<tr><td>GDC 2024《SmartGI Evolution: Adaptive NanoMesh on Mobile》</td><td>Vulkan 自研渲染器</td><td>实时 GI + cluster 无缝 LOD；精调的延迟管线</td><td>配方 B（第 4.2 节）的一种形态</td></tr>
+<tr><td>GDC 2026《The Evolution of Real-Time Global Illumination in 'Love and Deepspace'》</td><td>移动端</td><td>Surfel + 3D Radiance Cascade；surfel 在资源导入期预计算，运行时不需要烘焙；支持场景和光照实时改动</td><td>配方 B 的一种形态（缓存结构不是规则探针）</td></tr>
+<tr><td>GDC 2026《Illuminating Roco's Legacy: Scalable Global Illumination from Theory to Practice》</td><td>跨平台（含移动）</td><td>大规模开放世界、动态昼夜，在内存 / 带宽 / 性能三重限制下的分档 GI 方案</td><td>第 6 节设备分档</td></tr>
+</table></div>
+<p class="small">以上条目来自 GDC Vault 的会议摘要，具体做法与数值需对照完整 slides <span class="conf">（需核对来源）</span>。</p>
+<p>从这些公开分享能看出移动端的两条主线：</p>
+<ul>
+<li><b>“光追”只做高频、局部的效果</b>：阴影、AO、局部反射。这些效果光线短、每像素一条就够、对降噪的要求低，最适合目前的移动 RT 单元和功耗预算。漫反射 GI 仍然主要靠烘焙或探针。</li>
+<li><b>动态 GI 走“缓存优先”</b>：surfel、探针、Radiance Cascade 这类世界空间结构，把光线数从屏幕分辨率降到缓存的元素数量，再分帧更新。这正是 3.2 节三个共同点在移动端的体现。</li>
+</ul>
+
+<h2 id="s4" data-toc="4. 移动端“光追”配方">4. 移动端“光追”配方 A–D <span class="badge b-mobile">移动端</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span><b>手机上四种常见配方</b>：A 烘焙为主、B 动态探针为主、C 少量硬件光线补短板、D 高端机走桌面渲染器。每种讲组成、收益、短板、适用场景；4.5 是一张对比表。</p>
+<p>把前面九篇的组件按移动端的约束组合，可以归纳出四种配方。它们不是互斥的：同一个项目常常按设备档位（第 6 节）在不同配方之间切换，或者在一个配方的基础上叠加另一个配方的一部分。</p>
+
+<div class="tw"><table>
+<tr><th style="width:12%">配方</th><th>漫反射</th><th>反射</th><th>阴影 / AO</th><th>需要的硬件</th></tr>
+<tr><td><b>A</b> 烘焙为主</td><td>Lightmap / VLM</td><td>反射捕获 + SSR（可选）</td><td>阴影贴图 + GTAO</td><td>任意</td></tr>
+<tr><td><b>B</b> 动态探针</td><td>探针网格（软件或硬件光线）</td><td>反射捕获 + SSR</td><td>阴影贴图 + GTAO</td><td>compute；硬件 Ray Query 可选</td></tr>
+<tr><td><b>C</b> 局部硬件光线</td><td>仍用 A 或 B</td><td>光追反射（只给光滑表面）</td><td>光追阴影 / 光追 AO</td><td>支持 Ray Query 的移动 GPU</td></tr>
+<tr><td><b>D</b> 桌面渲染器</td><td>Lumen（低档位）</td><td>Lumen 反射</td><td>虚拟阴影贴图或阴影贴图</td><td>Vulkan SM5 高端机</td></tr>
+</table></div>
+
+<h3 id="s4-1">4.1 配方 A：烘焙为主 + 屏幕空间补细节</h3>
+<ul>
+<li><b>组成</b>：静态场景用 Lightmap，动态物体从 Volumetric Lightmap 取间接光（02 篇）；反射用反射捕获，光滑地面可以加 SSR 或平面反射；GTAO 补接触遮蔽（03 篇）。</li>
+<li><b>收益</b>：运行时开销最低、最稳定，没有噪声和闪烁；静态场景的 GI 质量其实很高（离线路径追踪的结果）。</li>
+<li><b>短板</b>：光照不能变（昼夜循环、开关灯只能靠多套烘焙或混合）；动态物体之间没有互相反弹；包体和内存里要放 Lightmap；美术每次改场景都要重新烘焙。</li>
+<li><b>适用</b>：所有机型的底线方案；光照固定的关卡、室内场景。</li>
+</ul>
+
+<h3 id="s4-2">4.2 配方 B：动态探针为主</h3>
+<ul>
+<li><b>组成</b>：稀疏的探针网格（05 篇 DDGI 或类似结构），每帧给一部分探针发少量光线，光线和 SDF、简化 BVH 或硬件加速结构求交，命中点做直接光 + 读上一帧探针；像素从探针插值，再乘 GTAO。</li>
+<li><b>收益</b>：光照可以动（昼夜、开关灯、可破坏场景）；光线数取决于探针数，<b>与屏幕分辨率无关</b>；降噪在探针上做，屏幕上几乎不需要（09 篇第 8.1 节）。</li>
+<li><b>短板</b>：探针分辨率低，小尺度的 GI 细节（窄缝、细物体旁的反弹光）表达不了；漏光要靠可见性数据、探针重定位和美术摆放来治理（05 篇第 3、4 节）；光照变化有滞后（滞后混合的代价）。</li>
+<li><b>适用</b>：需要动态光照的中高端机型；常常和配方 A 混用：静态主体仍然烘焙，探针只负责动态光源和动态物体。</li>
+</ul>
+
+<h3 id="s4-3">4.3 配方 C：少量硬件光线补短板</h3>
+<ul>
+<li><b>组成</b>：GI 仍然用配方 A 或 B；在此之上，用 Ray Query 做<b>阴影、AO、光滑表面的反射</b>这类高频、短距离、每像素一条光线就够用的效果（08 篇第 5 节）。</li>
+<li><b>收益</b>：阴影的半影和接触感、AO 不受屏幕空间限制、反射里能看到屏幕外的物体——这些都是玩家一眼能看出的差别，也是“开光追”最容易被感知的部分。</li>
+<li><b>短板</b>：加速结构的构建和更新本身要花时间和内存（08 篇第 2 节）；功耗和发热明显（3.3 节的公开分享都提到发热是主要约束）；只有部分机型支持，需要保留非光追的回退路径。</li>
+<li><b>适用</b>：支持 Ray Query 的高端机，作为“高画质档位”的加分项。</li>
+</ul>
+<p>配方 C 的两个公开实例（加速结构裁剪、降噪、与 CSM 的分工、驱动坑、功耗数据）逐项对比见 <a href="../补充材料/移动端RayQuery两种方案对比.html">移动端 Ray Query 两种方案对比</a>，文末有一份 11 步的复现清单。</p>
+
+<h3 id="s4-4">4.4 配方 D：高端机走桌面渲染器</h3>
+<ul>
+<li><b>组成</b>：在支持 Vulkan SM5 的高端 Android 设备上，不用移动渲染器，而是用 UE 的桌面渲染器，打开 Lumen 的低档位（07 篇第 10 节）。</li>
+<li><b>收益</b>：直接获得完整的 Lumen 功能（动态 GI + 反射），美术工作流和 PC / 主机版本一致。</li>
+<li><b>短板</b>：桌面渲染器的基础开销（G-Buffer 带宽、Pass 数量）比移动渲染器高得多，TBDR 的优势用不上；Lumen 主机档位的预算本身就是 4～8 ms（第 3.2 节），在移动 GPU 上需要大幅降档、降分辨率；能跑的机型很少。</li>
+<li><b>适用</b>：旗舰机型的展示性档位，或者面向平板 / 掌机类设备的版本。</li>
+</ul>
+
+<h3 id="s4-5">4.5 怎么选：一张对比表</h3>
+<div class="tw"><table>
+<tr><th style="width:18%">维度</th><th>A 烘焙为主</th><th>B 动态探针</th><th>C 局部光线</th><th>D 桌面渲染器</th></tr>
+<tr><td>动态光照</td><td class="c n">不支持</td><td class="c y">支持（有滞后）</td><td class="c m">阴影 / 反射支持，GI 取决于底座</td><td class="c y">支持</td></tr>
+<tr><td>GI 细节</td><td class="c y">高（静态）</td><td class="c m">低频</td><td class="c m">取决于底座</td><td class="c y">中高</td></tr>
+<tr><td>GPU 开销</td><td class="c y">低</td><td class="c m">中</td><td class="c m">中到高</td><td class="c n">高</td></tr>
+<tr><td>带宽 / 发热</td><td class="c y">低</td><td class="c m">中（可分帧）</td><td class="c n">高</td><td class="c n">高</td></tr>
+<tr><td>机型覆盖</td><td class="c y">全部</td><td class="c y">大部分</td><td class="c n">支持 RT 的高端机</td><td class="c n">少数旗舰</td></tr>
+<tr><td>工程量</td><td class="c y">低（引擎自带）</td><td class="c n">高（多为自研或插件）</td><td class="c m">中到高</td><td class="c m">中（主要是调优）</td></tr>
+<tr><td>美术成本</td><td class="c n">高（烘焙、UV、迭代慢）</td><td class="c m">中（探针摆放、漏光治理）</td><td class="c m">中</td><td class="c y">低（所见即所得）</td></tr>
+</table></div>
+<div class="box key"><div class="t">选型的一句话</div>
+<p>先问“光照需要动吗”：不需要就是 A，需要就是 B 或 D；再问“目标机型有没有 RT 单元、预算够不够”：够就在底座上叠 C。几乎所有项目最终都是<b>按档位组合</b>：低档 A、中档 A + B、高档 B + C 或 D。</p></div>
+
+<h2 id="s5" data-toc="5. 性能预算拆分">5. 性能预算拆分 <span class="badge lv2">进阶</span><span class="sec-lv demo">演示</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>算账：从帧率倒推每帧有多少毫秒（5.1）、哪些开销随分辨率变哪些不变（5.2）、带宽怎么估（5.3）、发热降频（5.4），最后有一个可以填自己数据的<b>预算计算器</b>（5.5）。</p>
+<p>选好配方之后，下一个问题是：<b>每个组件能花多少毫秒、多少带宽</b>？这一节给出一套从帧率倒推的估算方法，最后有一个可以填自己数据的预算计算器。</p>
+
+<h3 id="s5-1">5.1 从帧率倒推 GPU 时间</h3>
+<div class="tw"><table>
+<tr><th>目标帧率</th><th>每帧时间</th><th>说明</th></tr>
+<tr><td>30 fps</td><td>33.3 ms</td><td>重度画质的常见目标；时域累积的滞后在时间上是 60fps 的两倍（除非按时间定义混合系数，见 09 篇第 8.3 节）</td></tr>
+<tr><td>60 fps</td><td>16.7 ms</td><td>动作类游戏的常见目标</td></tr>
+<tr><td>90 / 120 fps</td><td>11.1 / 8.3 ms</td><td>高刷新率模式；留给 GI 的时间往往只够配方 A</td></tr>
+</table></div>
+<p>这只是“理论上限”。实际能给 GPU 的时间还要扣掉几块：</p>
+<ul>
+<li><b>余量</b>：帧时间不能贴着上限，否则一点波动就掉帧。通常要留出一部分余量。</li>
+<li><b>持续性能</b>：手机在发热后会降频，<b>稳态性能可能明显低于峰值</b>（第 5.4 节）。预算要按稳态算，而不是按刚开机时的峰值算。</li>
+<li><b>其他渲染</b>：Base Pass、阴影、后处理、UI 都要分走时间，GI 只是其中一块。</li>
+</ul>
+<p>GI 能分到多少，没有通用答案，取决于项目的画面重点。下面的计算器里，“GI 占比”是一个可调参数，默认值只是示意。</p>
+
+<h3 id="s5-2">5.2 分辨率缩放：哪些随像素数变，哪些不变</h3>
+<p>把每个组件的开销拆成两部分：</p>
+<div class="eq">开销 ≈ <b>固定部分</b> + <b>每像素部分</b> × 像素数</div>
+
+<div class="fx"><div class="t">公式拆解：开销 ≈ 固定部分 + 每像素部分 × 像素数</div>
+<p class="q"><b>它在回答什么问题：</b>降分辨率到底能省多少？答案取决于一个组件的开销是“跟着像素数走”还是“和像素数无关”。这条式子把每个组件拆成两块，<b>降分辨率只能省其中一块</b>。</p>
+<div class="fs"><span class="n">1</span>逐项读</div>
+<table class="sym"><tr><th>符号</th><th>是什么</th><th>典型组件</th><th>降分辨率时</th></tr>
+<tr><td>固定部分</td><td>和屏幕上有多少像素<b>无关</b>的开销，只和场景复杂度、探针数量有关</td><td>探针更新、加速结构构建 / Refit、Global SDF 更新、Surface Cache 更新</td><td>一分钱都省不了</td></tr>
+<tr><td>每像素部分</td><td>每个像素都要做一遍的开销</td><td>GTAO、SSR、SSGI、屏幕追踪、光追着色、屏幕空间降噪</td><td>像素数降到 1/4，这部分也降到 1/4</td></tr>
+<tr><td>像素数</td><td><b>内部分辨率</b>的像素数，不是输出分辨率。半分辨率（每个方向一半）= 1/4 像素数</td><td>—</td><td>全分辨率 1080p ≈ 207 万；半分辨率 ≈ 52 万</td></tr>
+</table>
+<div class="fs"><span class="n">2</span>怎么来的：为什么能这样拆</div>
+<div class="deriv">
+<span class="st">一个 Pass 的 GPU 时间 = (每像素做的工作量 × 像素数) + (和像素无关的启动 / 更新开销)。<span class="ar">→</span>前者是“每像素部分 × 像素数”，后者是“固定部分”。</span>
+<span class="st">像素级 Pass（GTAO、SSR）几乎全是前者；场景级 Pass（探针更新、BVH 构建）几乎全是后者。<span class="ar">→</span>所以同一个组件通常一项占绝大头，拆成两项就能看出它“降分辨率有没有用”。</span>
+<span class="why">这条区分直接决定配方选型：配方 B（动态探针）主要开销在固定部分，高分辨率下相对划算；配方 C（屏幕追踪 / 光追）主要在每像素部分，所以几乎总是在降分辨率下运行。</span>
+</div>
+<div class="fs"><span class="n">3</span>代入数字算一遍</div>
+<div class="calc">
+<b>例 1 · 探针为主的配方（固定 3 ms，每像素 1 ms）：</b><br>
+全分辨率：3 + 1 × 1 = 4.0 ms；半分辨率：3 + 1 × ¼ = <span class="res">3.25 ms</span>。降分辨率只省了 19%。<br>
+<b>例 2 · 屏幕追踪为主的配方（固定 1 ms，每像素 4 ms）：</b><br>
+全分辨率：1 + 4 = 5.0 ms；半分辨率：1 + 4 × ¼ = <span class="res">2.0 ms</span>。省了 60%。<br>
+<b>例 3 · 两个都上（固定 3 + 1 = 4 ms，每像素 1 + 4 = 5 ms）：</b><br>
+全分辨率：4 + 5 = 9.0 ms；半分辨率：4 + 5 × ¼ = <span class="res">5.25 ms</span>。省了 42%——但注意，这时固定部分（4 ms）已经占了 76%，再怎么降分辨率也压不到 4 ms 以下。<br>
+<span class="hint">“像素数降到 1/4”是半分辨率的情况：每个方向一半，960×540 = 51.8 万 ≈ 1080p 207 万的 ¼。如果是“每 2×2 像素共享一次”的稀疏追踪，原理一样。</span>
+</div>
+</div>
+
+<ul>
+<li><b>每像素部分</b>：GTAO、SSR、SSGI、屏幕追踪、光追阴影 / 反射的追踪与着色、屏幕空间降噪。它们的开销和<b>内部分辨率的像素数</b>成正比：半分辨率（每个方向一半）只有 <b>1/4</b> 的像素，开销大约降到 1/4。</li>
+<li><b>固定部分</b>：探针更新（取决于探针数和每探针光线数）、加速结构的构建 / 更新（取决于场景复杂度）、Global SDF 更新、Surface Cache 更新。它们<b>不随屏幕分辨率变化</b>，降分辨率省不了这部分钱。</li>
+</ul>
+<p>这条区分很重要：配方 B 的主要开销在固定部分，所以它在高分辨率下相对划算；配方 C 的追踪开销在每像素部分，所以它几乎总是在降分辨率下运行，再上采样回来（09 篇第 8.3 节）。</p>
+
+<h3 id="s5-3">5.3 带宽估算方法</h3>
+<p>移动端的 GI 开销，很多时候<b>瓶颈不在算力而在带宽</b>（06 篇第 7.1 节、09 篇第 8.2 节）。估算一个 Pass 的带宽，只需要数清楚它读写了哪些纹理：</p>
+<div class="eq">每帧带宽 ≈ Σ（每像素字节数 × 读写次数）× 像素数；每秒带宽 = 每帧带宽 × 帧率</div>
+
+<div class="fx"><div class="t">公式拆解：带宽估算 每帧带宽 ≈ Σ（每像素字节数 × 读写次数）× 像素数</div>
+<p class="q"><b>它在回答什么问题：</b>移动端 GI 经常不是“算不动”，而是“搬不动”——数据在显存和 GPU 之间来回搬的量（带宽）超了。这条式子教你怎么<b>不跑 profiler、拿纸笔</b>估一个 Pass 的带宽：数它读了哪些纹理、写了哪些纹理，各多大。</p>
+<div class="fs"><span class="n">1</span>逐项读</div>
+<table class="sym"><tr><th>符号</th><th>是什么</th><th>怎么数</th></tr>
+<tr><td>每像素字节数</td><td>一张纹理里<b>一个像素</b>占多少字节，由格式决定</td><td>R11G11B10F = 4 B；RGBA16F = 8 B；RGBA8 = 4 B；R32F = 4 B</td></tr>
+<tr><td>读写次数</td><td>这个 Pass 对这张纹理，每个像素读几次、写几次</td><td>读历史 1 次 + 写历史 1 次 = 2；一轮 3×3 滤波要读 9 个邻居（但缓存会吸收一部分，实际按 1～2 次估）</td></tr>
+<tr><td>Σ</td><td>把所有读写的纹理加起来</td><td>输入（深度、法线）也算！经常比输出还大</td></tr>
+<tr><td>像素数</td><td>这个 Pass 的内部分辨率像素数</td><td>半分辨率 ≈ 52 万</td></tr>
+<tr><td>每秒带宽 = 每帧带宽 × 帧率</td><td>乘上帧率，换算成 GB/s，才能和设备的带宽上限比</td><td>60 fps</td></tr>
+</table>
+<div class="fs"><span class="n">2</span>怎么来的：带宽 = 数据量 ÷ 时间</div>
+<div class="deriv">
+<span class="st">GPU 访问外部显存，每读或写 1 个字节就消耗 1 字节的带宽。<span class="ar">→</span>所以一个 Pass 的带宽 = 它总共读写的字节数。</span>
+<span class="st">总字节数 = Σ(每张纹理的 每像素字节 × 每像素访问次数 × 像素数)。<span class="ar">→</span>把公共因子“像素数”提出来，就是式子的形状。</span>
+<span class="st">带宽是“每秒”的概念，所以再乘帧率。<span class="ar">→</span>每秒带宽 = 每帧带宽 × 帧率。</span>
+<span class="why">为什么要“每像素字节数 × 读写次数”而不是“纹理大小”？因为同一张纹理可能被读好几次（比如每轮滤波各读一次），缓存又可能把相邻像素的读取合并。按“每像素访问次数”估，比按“纹理总大小”估更接近真实。</span>
+</div>
+<div class="fs"><span class="n">3</span>代入数字算一遍</div>
+<div class="calc">
+<b>沿用本节的例子：精简版降噪，半分辨率、R11G11B10F 颜色历史 + 2 轮 À-Trous。</b><br>
+像素数：960 × 540 = <span class="res">51.8 万</span><br>
+原文给出的总量：每帧约 18 MB。换算成每像素：18,000,000 ÷ 518,400 ≈ <span class="res">34.7 ≈ 35 字节 / 像素</span>。<br>
+换算成每秒：35 × 518,400 × 60 = 1.09 × 10⁹ B/s ≈ <span class="res">1.1 GB/s</span>。<br>
+<b>怎么读 35 字节这个数：</b>R11G11B10F 每像素 4 字节，35 ÷ 4 ≈ 8.75，意思是这个 Pass 平均每像素对 4 字节格式的纹理做了<b>大约 9 次读写</b>——历史读一次、写一次，再加上两轮滤波各读几次邻居、写一次结果。具体分配要以实现为准，这里只演示“总量 → 每像素 → 每秒”的换算。<br>
+<span class="hint">拿到 1.1 GB/s 之后要和设备比：中高端移动 SoC 的理论带宽大约在几十 GB/s 量级，但 GPU 能稳定用到的只是其中一部分，而且其他 Pass（Base Pass、后处理）也在抢。所以 1.1 GB/s 单独看不大，但 5 个这样的 Pass 加起来就要认真对待了。</span>
+</div>
+<div class="fs"><span class="n">4</span>容易卡住的地方</div>
+<div class="qa">
+<p><b>为什么“纹理大小”不等于“带宽”？</b>一张 1080p 的 RGBA16F 纹理是 207 万 × 8 B ≈ 16.6 MB。如果 Pass 只读它一遍，带宽就是 16.6 MB；但如果是一个 5×5 的滤波核，理论上每个像素读 25 次，带宽就是 415 MB——当然缓存会吸收大部分（相邻像素读的是同一批数据），实际可能只有 30～50 MB。所以“读写次数”要按<b>缓存之后的实际访问</b>估，这正是纸笔估算的局限。</p>
+<p><b>哪些开销容易漏？</b>本节进阶框列了四项：输入（深度、法线）、3D 纹理的随机访问、TBDR 的片上内存例外、BVH 遍历。最后一项最难估，因为访问模式和光线方向有关，只能用 GPU 计数器测。</p>
+</div>
+</div>
+
+<p>以 09 篇第 8.2 节的精简版降噪为例：半分辨率（约 52 万像素）、R11G11B10F 颜色历史 + 2 轮 À-Trous，每帧约 18 MB，换算下来约 <b>35 字节 / 像素</b>；60fps 时约 1.1 GB/s。用同样的方法可以给每个组件估一个“字节 / 像素”，再乘以分辨率和帧率。</p>
+<div class="adv"><span class="adv-label">进阶</span>
+<p>估算时容易漏掉的几项：</p>
+<ul>
+<li><b>输入也算</b>：GTAO、SSR、降噪都要读深度和法线，这部分读取经常比输出还大。</li>
+<li><b>3D 纹理和随机访问</b>：SDF、体素、探针图集的采样位置分散，缓存命中率低，实际带宽可能远大于“纹理大小”（06 篇第 7.1 节）。这类开销最好直接用 GPU 计数器测。</li>
+<li><b>TBDR 的例外</b>：在同一个 render pass 里、只读写当前 tile 的操作（比如 framebuffer fetch）可以留在片上内存，不走外部带宽；但 GI 相关的 Pass 大多要读邻居像素或历史帧，基本都要走外部带宽（09 篇第 8 节）。</li>
+<li><b>加速结构</b>：硬件光追的 BVH 遍历本身也是不规则的显存读取，光线越发散，带宽越高（08 篇第 4 节）。</li>
+</ul>
+</div>
+
+<h3 id="s5-4">5.4 发热与持续性能</h3>
+<p>手机的散热能力有限，GPU 满负荷跑一段时间后，系统会降低频率来控制温度。结果是：<b>刚启动时测到的帧率，玩十几分钟后可能就达不到了</b>。</p>
+<ul>
+<li><b>要测稳态</b>：性能测试至少要连续跑一段足够长的时间（例如 20～30 分钟），记录帧率、GPU 频率和温度曲线，以稳定后的数据为准。</li>
+<li><b>带宽也是功耗</b>：外部显存的读写是移动 SoC 功耗的大头之一。省带宽不只是为了快，也是为了少发热、晚降频。</li>
+<li><b>光追更明显</b>：3.3 节的移动光追分享都把发热列为主要约束。配方 C、D 尤其需要按稳态性能做预算。</li>
+</ul>
+
+<h3 id="s5-5">5.5 演示：GI 预算计算器</h3>
+<div class="demo"><div class="demo-title">演示：GI 预算计算器——按配方估算毫秒数与带宽</div>
+<div class="demo-desc">选择配方和目标，勾选或调整组件。<b>表里的默认数值都是假设的示意值，不是实测数据</b>，请换成目标设备上 profiler 测到的数据再看结论。</div>
+<canvas id="bud" width="720" height="220"></canvas>
+<div class="ctrl">
+<label>配方 <select id="bud-r"><option value="A">A 烘焙为主</option><option value="B" selected>B 动态探针</option><option value="C">C 局部光线</option><option value="D">D 桌面渲染器</option></select></label>
+<label>目标帧率 <select id="bud-f"><option>30</option><option selected>60</option><option>90</option><option>120</option></select></label>
+<label>输出分辨率 <select id="bud-res"><option value="1280x720">1280×720</option><option value="1920x1080" selected>1920×1080</option><option value="2400x1080">2400×1080</option><option value="2560x1440">2560×1440</option></select></label>
+<label>GI 占 GPU 帧时间 <input type="range" id="bud-s" min="5" max="50" value="20" step="1"> <span id="bud-s-v"></span></label>
+<label>持续性能（相对峰值） <input type="range" id="bud-t" min="50" max="100" value="80" step="5"> <span id="bud-t-v"></span></label>
+<button id="bud-reset">恢复默认值</button>
+</div>
+<div class="tw" id="bud-tbl"></div>
+<div class="readout" id="bud-out"></div></div>
+<p class="small">计算方式：每个组件的毫秒数 = 固定 ms + 每百万像素 ms × 该组件内部分辨率的像素数（百万）；每帧带宽 = 固定 MB + 字节 / 像素 × 像素数。GI 预算 = 1000 / 帧率 × GI 占比。“持续性能”模拟降频：表里填的是峰值频率下测得的开销，降频后实际开销 = 峰值开销 ÷ 持续性能。默认值仅用于演示计算方法。</p>
+
+<h2 id="s6" data-toc="6. 设备分档">6. 设备分档与 UE 的落地方式 <span class="badge b-mobile">移动端</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>机型跨度太大，一套 GI 不可能通吃：按低/中/高/旗舰分档、各档用什么组合（6.1），以及 UE 里实现分档的三个工具（6.2）。</p>
+<p>移动端机型跨度极大，同一套 GI 不可能在所有机型上跑。实际做法是<b>按档位提供多套组合</b>，用引擎的配置系统在运行时选择。</p>
+
+<h3 id="s6-1">6.1 分档的思路</h3>
+<div class="tw"><table>
+<tr><th style="width:14%">档位</th><th>典型组合（示意）</th><th>说明</th></tr>
+<tr><td><b>低</b></td><td>配方 A，关闭 SSR，GTAO 降分辨率或关闭</td><td>保证能跑、不发热；画面靠烘焙质量撑</td></tr>
+<tr><td><b>中</b></td><td>配方 A + 半分辨率 GTAO + SSR；可选配方 B 的低密度探针</td><td>大部分机型落在这一档</td></tr>
+<tr><td><b>高</b></td><td>配方 B（或 A + B），全分辨率 GTAO</td><td>动态光照开始生效</td></tr>
+<tr><td><b>旗舰</b></td><td>在高档基础上叠加配方 C；或切到配方 D</td><td>只对支持 Ray Query 的机型开放，需要保留非光追的回退</td></tr>
+</table></div>
+<p>分档时要注意两点：</p>
+<ul>
+<li><b>档位之间的画面不能差太多</b>。如果低档用烘焙、高档用动态探针，两者的整体亮度和色调要对齐，否则同一个场景在不同手机上像两个游戏。常见的做法是用烘焙结果作为动态 GI 的“参考答案”来校准。</li>
+<li><b>美术资产要能同时服务多档</b>。比如高档用光追反射、低档用反射捕获，那么反射捕获仍然要摆好、拍好；高档用动态探针时，Lightmap 也不能随便省掉。每多一档，美术和测试的工作量都会增加。</li>
+</ul>
+
+<h3 id="s6-2">6.2 UE 里的三个工具</h3>
+<div class="tw"><table>
+<tr><th style="width:18%">机制</th><th>作用</th><th>典型用法</th></tr>
+<tr><td><b>Scalability</b>（画质档位）</td><td>把一组 CVar 打包成 0–3（或 0–4）档，比如 <code>sg.GlobalIlluminationQuality</code>、<code>sg.ReflectionQuality</code>、<code>sg.ShadowQuality</code></td><td>在 <code>BaseScalability.ini</code> 或项目的 <code>DefaultScalability.ini</code> 里定义每一档对应哪些 CVar；玩家在设置菜单里切换的就是它</td></tr>
+<tr><td><b>Device Profile</b>（设备配置）</td><td>按设备型号、GPU 系列、内存大小匹配一组 CVar 和默认画质档位</td><td>在 <code>DefaultDeviceProfiles.ini</code> 里写匹配规则（如按 GPU 系列、Android 系统版本、是否支持 Vulkan），决定这台手机默认用哪一档、哪些功能直接禁用</td></tr>
+<tr><td><b>动态分辨率</b></td><td>根据最近几帧的 GPU 耗时自动调整内部分辨率</td><td>帧时间超预算时降分辨率，让每像素开销（第 5.2 节）跟着下降；配合上采样（TSR、平台超分）把画面拉回输出分辨率</td></tr>
+</table></div>
+<p class="small">已核对：<code>sg.*</code> 各组为 0–4 档（UE 5.9 CVar 参考）；UE 4.27 的 <code>BaseScalability.ini</code> 定义各档，<code>BaseDeviceProfiles.ini</code> 中 Android 匹配规则写在 <code>[/Script/AndroidDeviceProfileSelector.AndroidDeviceProfileMatchingRules]</code>，形如 <code>+MatchProfile=(Profile="Android_Adreno5xx",Match=((SourceType=SRC_GpuFamily,CompareType=CMP_Regex,MatchString="Adreno \(TM\) 5[0-9][0-9]")))</code>；基础文件里用到的匹配源有 GPU 系列、Android 版本、Vulkan 可用性、GL 版本。不同 UE 版本写法可能有变化。</p>
+<div class="box mobile"><div class="t">移动端的一个现实问题</div>
+<p>Device Profile 按型号匹配，而新机型每个月都在发布，名单永远不完整。比较稳妥的做法是：<b>按 GPU 系列和代际</b>做粗匹配，再用<b>首次启动时的短时性能测试</b>或<b>运行时的帧时间监控</b>微调档位；同时让“降档”比“升档”更容易触发，避免发热后来回切换。</p></div>
+
+<h2 id="s7" data-toc="7. 评估方法">7. 怎么评估一套方案 <span class="badge lv1">入门</span></h2>
+<p class="lead"><span class="lab">这节在干嘛</span>“看起来不错”不是评估。从画质（和参考图比）、瑕疵清单、性能/稳定性/成本四个方面量化。<b>7.2 的瑕疵清单可以直接拿来当测试表用。</b></p>
+<p>“看起来不错”不是评估。一套 GI 方案至少要从<b>画质、性能、稳定性、成本</b>四个方面量化，否则很难在不同方案之间做取舍，也很难说服别人。</p>
+
+<h3 id="s7-1">7.1 画质：和参考图比</h3>
+<ul>
+<li><b>参考图</b>：用 UE 的 Path Tracer（桌面端）或离线渲染器，对同一个镜头渲染一张充分收敛的图，作为“正确答案”。移动端方案不需要和它一样好，但要知道<b>差在哪</b>。</li>
+<li><b>固定镜头集</b>：挑一组有代表性的镜头——室内暗角、室内外交界、光滑地面、细小物体密集处、强动态光源——每次改动后都对同一组镜头截图对比。</li>
+<li><b>分项对比</b>：除了最终画面，还要对比<b>单独的间接光</b>（关掉直接光）和<b>单独的反射</b>，否则直接光会掩盖 GI 的误差。</li>
+</ul>
+
+<h3 id="s7-2">7.2 瑕疵清单</h3>
+<p>把前面各篇提到的典型瑕疵整理成一张清单，评估时逐项检查：</p>
+<div class="tw"><table>
+<tr><th style="width:16%">瑕疵</th><th>怎么看</th><th>常见来源</th></tr>
+<tr><td><b>漏光</b></td><td>室内墙角、门缝、薄墙背面出现不该有的亮光</td><td>探针穿墙（05 篇）、SDF 分辨率不够或薄墙（06 篇）</td></tr>
+<tr><td><b>闪烁 / 噪声</b></td><td>静止镜头下画面在跳；暗部有颗粒</td><td>光线数太少、时域累积不足（09 篇）</td></tr>
+<tr><td><b>拖影 / 滞后</b></td><td>开关灯后 GI 慢慢才变；运动物体背后有残影</td><td>时域累积太强、探针滞后混合（05、09 篇）</td></tr>
+<tr><td><b>屏幕边缘失效</b></td><td>转动镜头时反射或 GI 从屏幕边缘开始变</td><td>屏幕空间技术的固有局限（04 篇）</td></tr>
+<tr><td><b>接缝</b></td><td>某个距离、某个屏幕位置出现亮度跳变</td><td>回退链各级之间不一致（第 2.2 节）</td></tr>
+<tr><td><b>过暗 / 双重遮蔽</b></td><td>角落比参考图暗很多，物体底下发黑</td><td>AO 与 GI 重复叠加（第 2.3 节）</td></tr>
+<tr><td><b>缺失的反弹</b></td><td>强光照到彩色墙面，旁边没有被“染色”</td><td>中场漫反射没人负责（第 1.4 节的空格子）</td></tr>
+</table></div>
+
+<h3 id="s7-3">7.3 性能、稳定性与成本</h3>
+<div class="tw"><table>
+<tr><th style="width:16%">维度</th><th>测什么</th><th>怎么测</th></tr>
+<tr><td><b>GPU 耗时</b></td><td>每个 Pass 的毫秒数，GI 总耗时占帧时间的比例</td><td>UE 的 <code>stat gpu</code>、<code>ProfileGPU</code>；厂商工具（Arm Performance Studio、Snapdragon Profiler 等）</td></tr>
+<tr><td><b>带宽</b></td><td>每帧外部显存读写量</td><td>厂商 profiler 的 GPU 计数器；先用第 5.3 节的方法估算，再用计数器验证</td></tr>
+<tr><td><b>功耗 / 温度</b></td><td>整机功耗、SoC 温度随时间的曲线</td><td>长时间（例如 20～30 分钟）固定场景跑测，记录帧率、GPU 频率、温度</td></tr>
+<tr><td><b>稳定性</b></td><td>帧时间的波动（而不只是平均帧率）</td><td>看帧时间分布的高分位数；GI 分帧更新时尤其要看有没有周期性尖峰</td></tr>
+<tr><td><b>美术成本</b></td><td>一个场景从改动到看到正确光照需要多久；需要美术手工处理的项目有多少</td><td>烘焙时长、探针摆放和漏光修复的人力、档位之间对齐画面的工作量</td></tr>
+</table></div>
+<div class="box warn"><div class="t">容易被忽略的一项</div>
+<p>评估时通常只看最终方案的“最高档”，但玩家里大多数人用的是中低档。<b>每一档都要单独过一遍瑕疵清单和性能测试</b>，尤其是档位之间切换时画面是否跳变。</p></div>
+
+<h2 id="s8" data-toc="8. 小结">8. 小结：选型清单</h2>
+<p class="lead"><span class="lab">这节在干嘛</span>选型清单：切问题 → 定配方 → 设计回退链 → 检查叠加规则 → 按稳态算预算 → 量化评估。最后引出 11 篇：拿到一个现成的程序，怎么反过来识别它用了哪些组件。</p>
+<ol>
+<li><b>先切问题</b>：按频率、距离、动态性把 GI 切开，填满第 1.4 节的八个格子，确认每格都有负责的组件。</li>
+<li><b>再定配方</b>：光照不变就用 A；要动就用 B 或 D；高端机有余力就叠加 C。几乎总是按档位组合。</li>
+<li><b>设计回退链</b>：每一级要能认输、下一级接力、最后一级覆盖一切；按置信度混合，避免硬切换。</li>
+<li><b>检查叠加规则</b>：AO 只乘在没有遮蔽信息的分量上；同一份效果不要被两个组件各算一次。</li>
+<li><b>按稳态算预算</b>：从帧率倒推，扣掉余量和降频；区分随分辨率变化和不随分辨率变化的开销；毫秒和带宽都要算。</li>
+<li><b>量化评估</b>：参考图对比、瑕疵清单、GPU 耗时、带宽、温度曲线、美术成本，每一档都要测。</li>
+</ol>
+<p>知道了一套方案“应该”怎么组合，最后一篇 <a href="../11-project-notes/index.html">11 读懂一个“光追”项目</a> 反过来：拿到一个现成的程序，怎么通过抓帧<b>识别出它实际用了哪些组件</b>，并和本篇的配方对上号。</p>
+
+<h2 id="refs">参考源</h2>
+<ol class="refs">
+<li><span class="src doc">官方文档</span> Epic Games, <i>Lumen Technical Details</i>. <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-technical-details-in-unreal-engine">dev.epicgames.com</a></li>
+<li><span class="src blog">博客/演讲</span> Krzysztof Narkowicz, <i>Journey to Lumen</i>, 2022. <a href="https://knarkowicz.wordpress.com/2022/08/18/journey-to-lumen/">knarkowicz.wordpress.com</a></li>
+<li><span class="src doc">官方文档</span> Epic Games, <i>Lumen Performance Guide</i>（预算：1080p 内部分辨率下 GI + 反射约 4 ms / 8 ms）. <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine">dev.epicgames.com</a></li>
+<li><span class="src blog">博客/演讲</span> EA SEED / Frostbite, <i>Global Illumination Based on Surfels</i>, SIGGRAPH 2021 Advances in Real-Time Rendering；续篇 Diede Apers, <i>Shipping Dynamic Global Illumination in Frostbite</i>, SIGGRAPH 2024 Advances in Real-Time Rendering. <a href="https://advances.realtimerendering.com/s2024/index.html">advances.realtimerendering.com/s2024</a></li>
+<li><span class="src paper">论文</span> Majercik et al., <i>Dynamic Diffuse Global Illumination with Ray-Traced Irradiance Fields</i>, JCGT 2019. <a href="https://jcgt.org/published/0008/02/01/">jcgt.org</a>；<span class="src code">开源代码</span> <a href="https://github.com/NVIDIAGameWorks/RTXGI-DDGI">NVIDIAGameWorks/RTXGI-DDGI</a></li>
+<li><span class="src blog">博客/演讲</span> Quentin Kuenlin, <i>Raytracing in Snowdrop: An Optimized Lighting Pipeline for Consoles</i>, GDC 2024. <a href="https://gdcvault.com/play/1034426/Advanced-Graphics-Summit-Raytracing-in">gdcvault.com</a></li>
+<li><span class="src blog">博客/演讲</span> 移动端 GDC 分享（摘要）：
+  <a href="https://gdcvault.com/play/1034829/Next-Level-of-Mobile-Graphics">Arena Breakout（GDC 2024）</a>；
+  <a href="https://gdcvault.com/play/1035411/Tencent-Games-Developer-Summit-The">Inline RayTracing for Shadow and AO on Mobile（GDC 2025）</a>（以上两篇的精读与对比见 <a href="../补充材料/移动端RayQuery两种方案对比.html">补充材料</a>）；
+  <a href="https://gdcvault.com/play/1034896/Steel-Arms-Bringing-Lumen-to">Steel Arms: Bringing Lumen to Immortalis（GDC 2024）</a>；
+  <a href="https://gdcvault.com/play/1034894/Realistic-Mobile-Graphics-with-Optimized">Realistic Mobile Graphics with Optimized Ray Tracing（GDC 2024）</a>；
+  <a href="https://gdcvault.com/play/1034895/SmartGI-Evolution-Adaptive-NanoMesh-on">SmartGI Evolution（GDC 2024）</a>；
+  <a href="https://gdcvault.com/play/1035619/The-Evolution-of-Real-Time">Love and Deepspace（GDC 2026）</a>；
+  <a href="https://gdcvault.com/play/1035733/Illuminating-Roco-s-Legacy-Scalable">Roco's Legacy（GDC 2026）</a>；
+  <a href="https://gdcvault.com/play/1035418/The-Ultimate-Guide-to-Optimize">三星 Vulkan &amp; Ray Tracing 优化指南（GDC 2025）</a>。完整索引见 <a href="../补充材料/index.html">补充材料目录</a></li>
+<li><span class="src doc">官方文档</span> Epic Games, <i>Scalability Reference</i>、<i>Setting Up Device Profiles</i>、<i>Dynamic Resolution</i>（UE 文档站，按引擎版本查阅；页面已访问核对）</li>
+<li><span class="src doc">官方文档</span> Arm, <i>Mali GPU Best Practices Developer Guide</i>（带宽、TBDR、功耗）. <a href="https://developer.arm.com/documentation/101897/latest/">developer.arm.com</a> <span class="conf">（需核对链接）</span></li>
+<li><span class="src blog">本系列</span> 03 篇第 1.1 节（AO 叠加规则）、07 篇（Lumen 回退链与预算）、09 篇第 8 节（带宽估算与上采样）</li>
+</ol>
+
+<div class="pager">
+  <a href="../09-denoise-temporal/index.html"><small>上一篇</small>09 降噪与时域复用</a>
+  <a class="next" href="../11-project-notes/index.html"><small>下一篇</small>11 读懂一个“光追”项目</a>
+</div>
+
+</main>
+</div>
+<script>
+/* 演示：GI 预算计算器 */
+(function(){
+  var cv=document.getElementById('bud'); if(!cv) return;
+  var g=giCanvas(cv,220);
+  var selR=document.getElementById('bud-r'), selF=document.getElementById('bud-f'), selRes=document.getElementById('bud-res');
+  var rs=document.getElementById('bud-s'), rt=document.getElementById('bud-t');
+  var tbl=document.getElementById('bud-tbl'), out=document.getElementById('bud-out');
+  var COL=['#4c8dff','#23b26d','#e8930c','#c25bd6','#e0524a','#2fb8c4','#a3b23a','#8a93a6'];
+  var SCALES=[[1,'全分辨率'],[0.75,'0.75×'],[0.5,'半分辨率'],[0.25,'1/4 分辨率']];
+  // 参数：名称、每轴分辨率比例、固定 ms、ms/百万像素、固定 MB、字节/像素（均为示意值）
+  function mk(n,s,fm,pm,fb,pb){return {n:n,on:true,s:s,fm:fm,pm:pm,fb:fb,pb:pb};}
+  function preset(r){
+    if(r==='A') return [mk('GTAO',0.5,0,0.6,0,24),mk('SSR',0.5,0,0.8,0,28),mk('Lightmap / VLM 采样',1,0,0.15,0,8),mk('反射捕获',1,0,0.1,0,6)];
+    if(r==='B') return [mk('GTAO',0.5,0,0.6,0,24),mk('SSR',0.5,0,0.8,0,28),mk('探针更新（光线 + 混合）',1,0.8,0,6,0),mk('探针插值采样',1,0,0.25,0,12),mk('反射捕获',1,0,0.1,0,6)];
+    if(r==='C') return [mk('GTAO',0.5,0,0.6,0,24),mk('Lightmap / VLM 采样',1,0,0.15,0,8),mk('加速结构更新',1,1.0,0,8,0),mk('光追阴影',0.5,0,2.0,0,20),mk('光追反射',0.5,0,3.0,0,30),mk('降噪',0.5,0,0.8,0,35)];
+    return [mk('Surface Cache 更新',1,1.0,0,10,0),mk('Screen Probe Gather',0.5,0,3.0,0,40),mk('Lumen 反射',0.5,0,2.5,0,30),mk('时域 / 空域滤波',0.5,0,1.0,0,35)];
+  }
+  var comps=preset(selR.value);
+
+  function numIn(i,k,v){return '<input type="number" min="0" step="0.05" style="width:64px" data-i="'+i+'" data-k="'+k+'" value="'+v+'">';}
+  function build(){
+    var h='<table><tr><th>启用</th><th>组件</th><th>内部分辨率</th><th>固定 ms</th><th>ms / 百万像素</th><th>固定 MB</th><th>字节 / 像素</th><th>估算 ms</th><th>MB / 帧</th></tr>';
+    for(var i=0;i<comps.length;i++){
+      var c=comps[i], sel='<select data-i="'+i+'" data-k="s">';
+      for(var j=0;j<SCALES.length;j++) sel+='<option value="'+SCALES[j][0]+'"'+(SCALES[j][0]===c.s?' selected':'')+'>'+SCALES[j][1]+'</option>';
+      sel+='</select>';
+      h+='<tr><td><input type="checkbox" data-i="'+i+'" data-k="on"'+(c.on?' checked':'')+'></td>'+
+         '<td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:'+COL[i%COL.length]+'"></span>'+c.n+'</td>'+
+         '<td>'+sel+'</td><td>'+numIn(i,'fm',c.fm)+'</td><td>'+numIn(i,'pm',c.pm)+'</td><td>'+numIn(i,'fb',c.fb)+'</td><td>'+numIn(i,'pb',c.pb)+'</td>'+
+         '<td id="bud-ms-'+i+'"></td><td id="bud-mb-'+i+'"></td></tr>';
+    }
+    tbl.innerHTML=h+'</table>';
+  }
+  function onEdit(e){
+    var t=e.target, i=t.getAttribute&&t.getAttribute('data-i'), k=t.getAttribute&&t.getAttribute('data-k');
+    if(i===null||i===undefined||!k) return;
+    var c=comps[+i]; if(!c) return;
+    if(k==='on') c.on=!!t.checked;
+    else { var v=parseFloat(t.value); c[k]=(isNaN(v)||v<0)?0:v; }
+    update();
+  }
+
+  function calc(){
+    var p=selRes.value.split('x'), full=(+p[0])*(+p[1])/1e6;
+    var fps=+selF.value, share=+rs.value/100, sus=+rt.value/100;
+    var frame=1000/fps, budget=frame*share, st={full:full,fps:fps,frame:frame,budget:budget,share:share,sus:sus,rows:[],tot:0,fix:0,mb:0};
+    for(var i=0;i<comps.length;i++){
+      var c=comps[i], px=full*c.s*c.s;
+      var fixMs=c.on?c.fm/sus:0, pixMs=c.on?c.pm*px/sus:0, mb=c.on?(c.fb+c.pb*px):0;
+      st.rows.push({n:c.n,ms:fixMs+pixMs,mb:mb,col:COL[i%COL.length]});
+      st.tot+=fixMs+pixMs; st.fix+=fixMs; st.mb+=mb;
+    }
+    st.gbs=st.mb*fps/1000;
+    return st;
+  }
+  function f2(v){return v.toFixed(2);}
+  function bar(ctx,st,y,label,vals,max,L,BW,unit){
+    ctx.fillStyle='#e6e9ef'; ctx.textAlign='left'; ctx.fillText(label,12,y+24);
+    ctx.fillStyle='#1d2335'; ctx.fillRect(L,y,BW,40);
+    var x=L;
+    for(var i=0;i<st.rows.length;i++){
+      var wv=vals[i]/max*BW; if(wv<=0) continue;
+      ctx.fillStyle=st.rows[i].col; ctx.fillRect(x,y,wv,40);
+      if(wv>38){ ctx.fillStyle='#0f1320'; ctx.textAlign='center'; ctx.fillText(vals[i].toFixed(unit==='ms'?2:1),x+wv/2,y+24); }
+      x+=wv;
+    }
+  }
+  function draw(st){
+    var ctx=g.ctx, w=g.w, h=g.h, L=96, BW=w-L-24;
+    ctx.clearRect(0,0,w,h); ctx.fillStyle='#0f1320'; ctx.fillRect(0,0,w,h);
+    ctx.font='12px "Microsoft YaHei","PingFang SC",sans-serif';
+    // GPU 时间
+    var maxMs=Math.max(st.budget*1.25,st.tot*1.05,0.1), msv=[], mbv=[];
+    for(var i=0;i<st.rows.length;i++){ msv.push(st.rows[i].ms); mbv.push(st.rows[i].mb*st.fps/1000); }
+    bar(ctx,st,36,'GPU 时间 (ms)',msv,maxMs,L,BW,'ms');
+    var bx=L+st.budget/maxMs*BW, ok=st.tot<=st.budget;
+    ctx.strokeStyle=ok?'#3ddc84':'#ff6b6b'; ctx.lineWidth=2; ctx.setLineDash([5,3]);
+    ctx.beginPath(); ctx.moveTo(bx,26); ctx.lineTo(bx,84); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle=ctx.strokeStyle; ctx.textAlign=bx>w-120?'right':'left';
+    ctx.fillText('GI 预算 '+f2(st.budget)+' ms',bx+(bx>w-120?-4:4),22);
+    ctx.fillStyle='#9aa3b5'; ctx.textAlign='right'; ctx.fillText('合计 '+f2(st.tot)+' ms',L+BW,98);
+    // 带宽
+    var maxBw=Math.max(st.gbs*1.15,0.5);
+    bar(ctx,st,132,'带宽 (GB/s)',mbv,maxBw,L,BW,'gb');
+    ctx.fillStyle='#9aa3b5'; ctx.textAlign='right';
+    ctx.fillText('合计 '+st.mb.toFixed(1)+' MB/帧 × '+st.fps+' fps ≈ '+st.gbs.toFixed(2)+' GB/s',L+BW,194);
+    ctx.textAlign='left'; ctx.fillText('色块与上表组件颜色对应；块内数字为该组件的 ms 或 GB/s',L,212);
+  }
+  function update(){
+    document.getElementById('bud-s-v').textContent=rs.value+'%';
+    document.getElementById('bud-t-v').textContent=rt.value+'%';
+    var st=calc();
+    for(var i=0;i<st.rows.length;i++){
+      var a=document.getElementById('bud-ms-'+i), b=document.getElementById('bud-mb-'+i);
+      if(a) a.textContent=comps[i].on?f2(st.rows[i].ms):'—';
+      if(b) b.textContent=comps[i].on?st.rows[i].mb.toFixed(1):'—';
+    }
+    draw(st);
+    var d=st.budget-st.tot, lines=[];
+    lines.push('目标帧时间 '+f2(st.frame)+' ms；GI 预算 = '+f2(st.frame)+' × '+Math.round(st.share*100)+'% = '+f2(st.budget)+' ms');
+    lines.push('估算 GI 开销（按持续性能 '+Math.round(st.sus*100)+'% 折算）：'+f2(st.tot)+' ms，其中固定部分 '+f2(st.fix)+' ms（不随分辨率变化）、每像素部分 '+f2(st.tot-st.fix)+' ms');
+    if(d>=0) lines.push('结论：在预算内，余量 '+f2(d)+' ms');
+    else lines.push('结论：超出预算 '+f2(-d)+' ms。可以先降每像素组件的内部分辨率，或把固定开销的组件改成分帧更新；也可以考虑换更便宜的配方');
+    lines.push('每帧带宽 ≈ '+st.mb.toFixed(1)+' MB；'+st.fps+' fps 时 ≈ '+st.gbs.toFixed(2)+' GB/s（输出分辨率 '+Math.round(st.full*100)+' 万像素）');
+    out.textContent=lines.join('\n');
+  }
+
+  tbl.addEventListener('input',onEdit);
+  tbl.addEventListener('change',onEdit);
+  selR.addEventListener('change',function(){ comps=preset(selR.value); build(); update(); });
+  selF.addEventListener('change',update); selRes.addEventListener('change',update);
+  rs.addEventListener('input',update); rt.addEventListener('input',update);
+  document.getElementById('bud-reset').addEventListener('click',function(){
+    selF.value='60'; selRes.value='1920x1080'; rs.value=20; rt.value=80;
+    comps=preset(selR.value); build(); update();
+  });
+  build(); update();
+})();
+</script>
+</body>
+</html>
